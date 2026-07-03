@@ -1,0 +1,39 @@
+# Allow AI bots to access your site
+User-agent: *
+Allow: /
+
+# Block sensitive areas
+User-agent: *
+Disallow: /dashboard/
+Disallow: /api/
+Disallow: /login/
+Disallow: /signup/
+Disallow: /wp-json/
+
+# Sitemap location
+Sitemap: https://seosps.com/sitemap.xml
+
+# AI crawlers
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
+
+User-agent: CCBot
+Allow: /
+
+User-agent: Bingbot
+Allow: /
+
+User-agent: FacebookBot
+Allow: /
+
+User-agent: Twitterbot
+Allow: /
+
+User-agent: Applebot
+Allow: /
+
+User-agent: LinkedInBot
+Allow: /

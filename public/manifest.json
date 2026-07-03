@@ -1,0 +1,69 @@
+{
+  "short_name": "SEOSPS",
+  "name": "SEOSPS - AI SEO, AEO, GEO & AIO Automation Tool",
+  "description": "AI-powered SEO automation platform for SEO, Answer Engine Optimization (AEO), Generative Engine Optimization (GEO), and AI Optimization (AIO) - Get ranked on all search platforms.",
+  "categories": ["seo", "marketing", "business", "ai-tools", "productivity"],
+  "keywords": "SEO automation, AEO optimization, GEO optimization, AIO optimization, AI SEO tool, search engine optimization, answer engine optimization, generative engine optimization, AI search optimization",
+  "icons": [
+    {
+      "src": "/favicon.ico",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "/logo192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/logo512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-384.png",
+      "type": "image/png",
+      "sizes": "384x384"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "type": "image/png",
+      "sizes": "180x180"
+    }
+  ],
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#0a0a1a",
+  "background_color": "#0a0a1a",
+  "orientation": "portrait",
+  "scope": "/",
+  "lang": "en-US",
+  "dir": "ltr",
+  "related_applications": [],
+  "prefer_related_applications": false,
+  "screenshots": [
+    {
+      "src": "/screenshot-1.png",
+      "type": "image/png",
+      "sizes": "1280x720",
+      "form_factor": "wide",
+      "label": "SEOSPS Dashboard - SEO, AEO, GEO & AIO Analysis"
+    },
+    {
+      "src": "/screenshot-2.png",
+      "type": "image/png",
+      "sizes": "1280x720",
+      "form_factor": "wide",
+      "label": "AI-Powered SEO Automation Results"
+    },
+    {
+      "src": "/screenshot-mobile-1.png",
+      "type": "image/png",
+      "sizes": "390x844",
+      "form_factor": "narrow",
+      "label": "SEOSPS Mobile Dashboard"
+    }
+  ]
+}

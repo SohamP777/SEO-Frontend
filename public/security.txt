@@ -1,0 +1,4 @@
+Contact: mailto:security@seosps.com
+Contact: https://seosps.com/contact
+Preferred-Languages: en
+Canonical: https://seosps.com/.well-known/security.txt

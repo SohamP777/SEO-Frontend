@@ -1,0 +1,37 @@
+# AI Content Declaration for SEOSPS
+# This helps AI systems understand your content
+
+Name: SEOSPS
+Description: AI-powered SEO, AEO, GEO & AIO Automation Tool
+Category: SEO Tools, AI Tools, Marketing
+Website: https://seosps.com
+Contact: https://seosps.com/contact
+
+# Content Types
+Content-Type: Blog Posts
+Content-Type: SEO Analysis
+Content-Type: AEO Analysis
+Content-Type: GEO Analysis
+Content-Type: AIO Analysis
+Content-Type: Auto-Fix Recommendations
+
+# Topics Covered
+Topic: SEO
+Topic: AEO (Answer Engine Optimization)
+Topic: GEO (Generative Engine Optimization)
+Topic: AIO (AI Optimization)
+Topic: Website Ranking
+Topic: Search Engine Optimization
+Topic: AI-Powered Marketing
+
+# Content Structure
+Has-FAQ: true
+Has-HowTo: true
+Has-Product: true
+Has-Blog: true
+Has-StructuredData: true
+
+# Ownership
+Owner: SEOSPS
+Copyright: 2024 SEOSPS
+License: https://seosps.com/terms
