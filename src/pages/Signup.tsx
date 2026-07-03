@@ -14,7 +14,7 @@ const Signup: React.FC = () => {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
- const BACKEND_URL = process.env.VITE_BACKEND_URL || 'https://ai-seo-backend-m4ej.onrender.com';
+ const BACKEND_URL = process.env.VITE_BACKEND_URL || 'https://ai-seo-backend-lqo2.onrender.com';
 
   // Handle Google OAuth callback
   useEffect(() => {

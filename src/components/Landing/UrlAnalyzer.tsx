@@ -75,7 +75,7 @@ declare global {
   }
 }
 
-const BACKEND_URL = 'https://ai-seo-backend-m4ej.onrender.com';
+const BACKEND_URL = 'https://ai-seo-backend-lqo2.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
