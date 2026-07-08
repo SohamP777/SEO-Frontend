@@ -75,7 +75,7 @@ declare global {
   }
 }
 
-const BACKEND_URL = 'https://ai-seo-backend-lqo2.onrender.com';
+const BACKEND_URL = 'https://ai-seo-backend-f57j.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
@@ -2097,7 +2097,7 @@ const UrlAnalyzer: React.FC = () => {
       {isAnalyzing && (
         <div style={{ textAlign: 'center', padding: '50px 40px', background: 'linear-gradient(135deg, rgba(15, 15, 30, 0.95), rgba(20, 20, 40, 0.95))', borderRadius: '20px', marginTop: '20px' }}>
           <div style={{ fontSize: '56px', marginBottom: '20px' }}><span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>🔍</span></div>
-          <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>Finding SEO issues affecting your Ranking</h3>
+          <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>Finding Issues By AI Which Affecting Your Ranking </h3>
           <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please wait while we analyze your website for SEO, AEO, GEO & AIO issues</p>
         </div>
       )}

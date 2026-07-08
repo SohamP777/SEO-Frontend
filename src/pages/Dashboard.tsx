@@ -6,7 +6,7 @@ import {
   AreaChart, Area
 } from 'recharts';
 
-const BACKEND_URL = 'https://ai-seo-backend-lqo2.onrender.com';
+const BACKEND_URL = 'https://ai-seo-backend-f57j.onrender.com';
 
 interface ScanHistory {
   id: string;

@@ -2,6 +2,17 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 
+// Define Vite env types
+interface ImportMetaEnv {
+  VITE_BACKEND_URL?: string;
+  DEV?: boolean;
+  PROD?: boolean;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
 const Signup: React.FC = () => {
   const [formData, setFormData] = useState({
     name: '',
@@ -14,7 +25,12 @@ const Signup: React.FC = () => {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
- const BACKEND_URL = process.env.VITE_BACKEND_URL || 'https://ai-seo-backend-lqo2.onrender.com';
+  // Get backend URL from environment with fallback
+  const env = (import.meta as unknown as ImportMeta).env;
+  const BACKEND_URL = env.VITE_BACKEND_URL || 'https://api.seosps.com';
+  // For development, use localhost
+  const isDevelopment = env.DEV || window.location.hostname === 'localhost';
+  const API_URL = isDevelopment ? 'https://ai-seo-backend-f57j.onrender.com' : BACKEND_URL;
 
   // Handle Google OAuth callback
   useEffect(() => {
@@ -61,26 +77,35 @@ const Signup: React.FC = () => {
         console.log('👤 User data from token:', userData);
         
         localStorage.setItem('user', JSON.stringify({
-          id: userData.user_id,
+          id: userData.user_id || userData.id,
           email: userData.email,
-          name: userData.name || 'User',
+          name: userData.name || userData.full_name || 'User',
           provider: 'google'
         }));
       } catch (e) {
         console.warn('Could not decode token, using default user');
-        localStorage.setItem('user', JSON.stringify({
-          email: 'user@example.com',
-          name: 'User',
-          provider: 'google'
-        }));
+        // Try to get user info from localStorage if available
+        const storedUser = localStorage.getItem('user');
+        if (storedUser) {
+          try {
+            const userData = JSON.parse(storedUser);
+            localStorage.setItem('user', JSON.stringify({
+              ...userData,
+              provider: 'google'
+            }));
+          } catch (err) {
+            console.error('Failed to parse stored user:', err);
+          }
+        }
       }
       
+      // Clear URL parameters
       window.history.replaceState({}, document.title, window.location.pathname);
       
       // Redirect to home page
       navigate('/', { replace: true });
     } catch (error) {
-      console.error('❌ Error:', error);
+      console.error('❌ Error processing Google OAuth:', error);
       setError('Google signup failed. Please try again.');
     } finally {
       setGoogleLoading(false);
@@ -91,15 +116,33 @@ const Signup: React.FC = () => {
     setGoogleLoading(true);
     setError('');
     console.log('🔑 Redirecting to Google OAuth...');
-    window.location.href = `${BACKEND_URL}/api/auth/google`;
+    
+    // Use the correct API URL
+    const googleAuthUrl = `${API_URL}/api/auth/google`;
+    console.log('🌐 Google Auth URL:', googleAuthUrl);
+    
+    // Redirect to Google OAuth
+    window.location.href = googleAuthUrl;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     
-    if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match');
+    // Validation
+    if (!formData.name.trim()) {
+      setError('Please enter your full name');
+      return;
+    }
+    
+    if (!formData.email.trim()) {
+      setError('Please enter your email address');
+      return;
+    }
+    
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(formData.email)) {
+      setError('Please enter a valid email address');
       return;
     }
     
@@ -108,48 +151,49 @@ const Signup: React.FC = () => {
       return;
     }
     
-    if (!formData.name || !formData.email) {
-      setError('Please fill in all fields');
+    if (formData.password !== formData.confirmPassword) {
+      setError('Passwords do not match');
       return;
     }
     
     setLoading(true);
     
     try {
-      console.log('📧 Sending signup request...');
+      console.log('📧 Sending signup request to:', `${API_URL}/api/auth/register`);
       
-      const response = await fetch(`${BACKEND_URL}/api/auth/register`, {
+      const response = await fetch(`${API_URL}/api/auth/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
         },
         body: JSON.stringify({
-          name: formData.name,
-          email: formData.email,
+          name: formData.name.trim(),
+          email: formData.email.trim().toLowerCase(),
           password: formData.password
         }),
       });
       
       console.log('📡 Response status:', response.status);
       
+      let data;
       const responseText = await response.text();
       console.log('📄 Raw response:', responseText);
       
-      let data;
       try {
         data = JSON.parse(responseText);
         console.log('✅ Parsed response:', data);
       } catch (parseError) {
         console.error('❌ Failed to parse JSON:', parseError);
-        setError('Server returned invalid response');
+        setError('Server returned invalid response. Please try again.');
         setLoading(false);
         return;
       }
       
-      if (response.ok) {
+      if (response.ok && data.success !== false) {
         console.log('✅ Signup successful!');
         
-        const token = data.token;
+        const token = data.token || data.accessToken;
         
         if (token) {
           localStorage.setItem('token', token);
@@ -164,11 +208,25 @@ const Signup: React.FC = () => {
           setError('Signup failed: No token received from server');
         }
       } else {
-        setError(data.message || data.error || 'Signup failed. Please try again.');
+        const errorMessage = data.message || data.error || 'Signup failed. Please try again.';
+        setError(errorMessage);
+        
+        // If user already exists, redirect to login
+        if (errorMessage.toLowerCase().includes('already exists') || 
+            errorMessage.toLowerCase().includes('already registered')) {
+          setTimeout(() => {
+            navigate('/login');
+          }, 2000);
+        }
       }
     } catch (error: any) {
       console.error('❌ Signup error:', error);
-      setError('Unable to connect to server. Make sure backend is running');
+      
+      if (error.name === 'TypeError' && error.message.includes('fetch')) {
+        setError('Unable to connect to server. Please check your internet connection.');
+      } else {
+        setError(error.message || 'An unexpected error occurred. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -206,7 +264,8 @@ const Signup: React.FC = () => {
             padding: '12px 16px',
             borderRadius: '8px',
             marginBottom: '20px',
-            border: '1px solid rgba(239,68,68,0.2)'
+            border: '1px solid rgba(239,68,68,0.2)',
+            fontSize: '14px'
           }}>
             ⚠️ {error}
           </div>
@@ -222,7 +281,7 @@ const Signup: React.FC = () => {
             border: '1px solid rgba(59,130,246,0.2)',
             textAlign: 'center'
           }}>
-            🔄 Processing Google signup...
+            🔄 Connecting to Google...
           </div>
         )}
 
@@ -246,8 +305,11 @@ const Signup: React.FC = () => {
                 color: 'white',
                 fontSize: '16px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                transition: 'border-color 0.3s'
               }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
             />
           </div>
 
@@ -270,8 +332,11 @@ const Signup: React.FC = () => {
                 color: 'white',
                 fontSize: '16px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                transition: 'border-color 0.3s'
               }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
             />
           </div>
 
@@ -295,8 +360,11 @@ const Signup: React.FC = () => {
                 color: 'white',
                 fontSize: '16px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                transition: 'border-color 0.3s'
               }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
             />
           </div>
 
@@ -319,8 +387,11 @@ const Signup: React.FC = () => {
                 color: 'white',
                 fontSize: '16px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                transition: 'border-color 0.3s'
               }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
             />
           </div>
 

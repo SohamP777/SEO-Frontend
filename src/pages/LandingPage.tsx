@@ -250,15 +250,29 @@ const LandingPage: React.FC = () => {
         <div className="nebula nebula-1"></div>
         <div className="nebula nebula-2"></div>
       </div>
-
-      {/* Header */}
-      <header className="header">
-        <div className="container">
-          <nav className="navbar">
-            <div className="logo" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
-              <div className="logo-icon">🚀</div>
-              <span>SEOSPS</span>
-            </div>
+{/* Header */}
+<header className="header">
+  <div className="container">
+    <nav className="navbar">
+      <div 
+        className="logo" 
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+        style={{ 
+          display: 'flex', 
+          alignItems: 'center', 
+          gap: '10px',
+          cursor: 'pointer'
+        }}
+      >
+        <img 
+          src="/favicon.svg" 
+          alt="SEOSPS Logo" 
+          className="logo-icon"
+          width="40" 
+          height="40"
+        />
+        <span style={{ fontWeight: 'bold', fontSize: '24px' }}>SEOSPS</span>
+      </div>
             
             <div className="nav-links">
               <a href="#features" onClick={(e) => { e.preventDefault(); handleNavLinkClick('features'); }}>Features</a>

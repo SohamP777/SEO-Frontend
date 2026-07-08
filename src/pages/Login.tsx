@@ -2,6 +2,17 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 
+// Define Vite env types
+interface ImportMetaEnv {
+  VITE_BACKEND_URL?: string;
+  DEV?: boolean;
+  PROD?: boolean;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
 const Login: React.FC = () => {
   const [formData, setFormData] = useState({
     email: '',
@@ -12,41 +23,123 @@ const Login: React.FC = () => {
   const [error, setError] = useState('');
   const navigate = useNavigate();
 
-  const BACKEND_URL = process.env.VITE_BACKEND_URL || 'https://ai-seo-backend-lqo2.onrender.com';
+  // Get the backend URL from environment with proper fallbacks
+  const getBackendUrl = () => {
+    // Production URL
+    const productionUrl = 'https://api.seosps.com';
+    
+    // Check if we're in production or development
+    const isProduction = window.location.hostname !== 'localhost' && 
+                        window.location.hostname !== '127.0.0.1';
+    
+    if (isProduction) {
+      return productionUrl;
+    }
+    
+    // For development, use environment variable or localhost
+    const env = (import.meta as unknown as ImportMeta).env;
+    return env.VITE_BACKEND_URL || 'https://ai-seo-backend-f57j.onrender.com';
+  };
+
+  const BACKEND_URL = getBackendUrl();
 
   // Handle Google OAuth callback
   useEffect(() => {
-    try {
-      const urlParams = new URLSearchParams(window.location.search);
-      const token = urlParams.get('token');
-      const success = urlParams.get('success');
-      const errorParam = urlParams.get('error');
-      
-      console.log('🔍 Login: URL params:', { token: !!token, success, error: errorParam });
-      
-      if (errorParam) {
-        setError(decodeURIComponent(errorParam));
-        window.history.replaceState({}, document.title, window.location.pathname);
-        return;
+    const handleOAuthCallback = async () => {
+      try {
+        const urlParams = new URLSearchParams(window.location.search);
+        const token = urlParams.get('token');
+        const success = urlParams.get('success');
+        const errorParam = urlParams.get('error');
+        const code = urlParams.get('code');
+        const state = urlParams.get('state');
+        
+        console.log('🔍 Login: URL params:', { 
+          token: !!token, 
+          success, 
+          error: errorParam,
+          code: !!code,
+          state: !!state
+        });
+        
+        // If we have a code or state, we need to exchange it for a token
+        if (code && state) {
+          console.log('🔄 Exchanging code for token...');
+          setGoogleLoading(true);
+          
+          try {
+            // Exchange code for token
+            const response = await fetch(`${BACKEND_URL}/api/auth/google/exchange`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: JSON.stringify({
+                code,
+                state,
+                redirect_uri: window.location.origin + '/login'
+              }),
+            });
+            
+            console.log('📡 Exchange response status:', response.status);
+            
+            if (response.ok) {
+              const data = await response.json();
+              console.log('✅ Exchange successful:', data);
+              
+              if (data.token) {
+                handleGoogleSuccess(data.token);
+                return;
+              }
+            } else {
+              const errorText = await response.text();
+              console.error('❌ Exchange failed:', errorText);
+              setError('Google authentication failed. Please try again.');
+              setGoogleLoading(false);
+              return;
+            }
+          } catch (exchangeError) {
+            console.error('❌ Exchange error:', exchangeError);
+            setError('Failed to authenticate with Google. Please try again.');
+            setGoogleLoading(false);
+            return;
+          }
+        }
+        
+        if (errorParam) {
+          setError(decodeURIComponent(errorParam));
+          window.history.replaceState({}, document.title, window.location.pathname);
+          setGoogleLoading(false);
+          return;
+        }
+        
+        if (token && success === 'true') {
+          console.log('✅ Token found in URL');
+          handleGoogleSuccess(token);
+        } else if (token) {
+          // If we have a token but no success flag, try to use it directly
+          console.log('🔑 Token found without success flag, attempting to use...');
+          handleGoogleSuccess(token);
+        }
+      } catch (err) {
+        console.error('Login useEffect error:', err);
+        setError('An unexpected error occurred. Please try again.');
+        setGoogleLoading(false);
       }
-      
-      if (token && success === 'true') {
-        console.log('✅ Token found in URL');
-        handleGoogleSuccess(token);
-      }
-    } catch (err) {
-      console.error('Login useEffect error:', err);
-    }
+    };
+
+    handleOAuthCallback();
   }, []);
 
   const handleGoogleSuccess = (token: string) => {
     try {
-      setGoogleLoading(true);
-      console.log('🔄 Processing Google OAuth...');
+      console.log('🔄 Processing Google OAuth success...');
       
+      // Save token
       localStorage.setItem('token', token);
-      console.log('✅ Token saved to localStorage');
       
+      // Try to decode user info from token
       try {
         const base64Url = token.split('.')[1];
         const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
@@ -57,26 +150,38 @@ const Login: React.FC = () => {
         console.log('👤 User data from token:', userData);
         
         localStorage.setItem('user', JSON.stringify({
-          id: userData.user_id,
+          id: userData.user_id || userData.id || userData.sub,
           email: userData.email,
-          name: userData.name || 'User',
+          name: userData.name || userData.full_name || userData.given_name || 'User',
           provider: 'google'
         }));
       } catch (e) {
-        console.warn('Could not decode token, using default user');
-        localStorage.setItem('user', JSON.stringify({
-          email: 'user@example.com',
-          name: 'User',
-          provider: 'google'
-        }));
+        console.warn('Could not decode token, checking for user in response');
+        // Try to get user info from localStorage if available
+        const storedUser = localStorage.getItem('user');
+        if (storedUser) {
+          try {
+            const userData = JSON.parse(storedUser);
+            localStorage.setItem('user', JSON.stringify({
+              ...userData,
+              provider: 'google'
+            }));
+          } catch (err) {
+            console.error('Failed to parse stored user:', err);
+          }
+        }
       }
       
+      // Clear URL parameters
       window.history.replaceState({}, document.title, window.location.pathname);
+      
+      setGoogleLoading(false);
+      
+      // Redirect to dashboard
       navigate('/dashboard', { replace: true });
     } catch (error) {
-      console.error('❌ Error:', error);
+      console.error('❌ Error processing Google OAuth:', error);
       setError('Google login failed. Please try again.');
-    } finally {
       setGoogleLoading(false);
     }
   };
@@ -85,62 +190,99 @@ const Login: React.FC = () => {
     setGoogleLoading(true);
     setError('');
     console.log('🔑 Redirecting to Google OAuth...');
-    window.location.href = `${BACKEND_URL}/api/auth/google`;
+    console.log('🌐 Backend URL:', BACKEND_URL);
+    
+    // Build the Google auth URL
+    const googleAuthUrl = `${BACKEND_URL}/api/auth/google`;
+    console.log('🌐 Redirecting to:', googleAuthUrl);
+    
+    // Redirect to Google OAuth
+    window.location.href = googleAuthUrl;
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    
+    // Validation
+    if (!formData.email.trim()) {
+      setError('Please enter your email address');
+      return;
+    }
+    
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(formData.email)) {
+      setError('Please enter a valid email address');
+      return;
+    }
+    
+    if (!formData.password) {
+      setError('Please enter your password');
+      return;
+    }
+    
     setLoading(true);
     
     try {
-      console.log('📧 Sending login request...');
+      console.log('📧 Sending login request to:', `${BACKEND_URL}/api/auth/login`);
       
       const response = await fetch(`${BACKEND_URL}/api/auth/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Accept': 'application/json',
         },
         body: JSON.stringify({
-          email: formData.email,
+          email: formData.email.trim().toLowerCase(),
           password: formData.password
         }),
       });
       
       console.log('📡 Response status:', response.status);
       
+      let data;
       const responseText = await response.text();
       console.log('📄 Raw response:', responseText);
       
-      let data;
       try {
         data = JSON.parse(responseText);
         console.log('✅ Parsed response:', data);
       } catch (parseError) {
         console.error('❌ Failed to parse JSON:', parseError);
-        setError('Server returned invalid response');
+        setError('Server returned invalid response. Please try again.');
         setLoading(false);
         return;
       }
       
-      if (response.ok) {
+      if (response.ok && data.success !== false) {
         console.log('✅ Login successful!');
         
-        const token = data.token;
+        const token = data.token || data.accessToken;
         
         if (token) {
           localStorage.setItem('token', token);
-          localStorage.setItem('user', JSON.stringify(data.user || { email: formData.email }));
+          localStorage.setItem('user', JSON.stringify(data.user || { 
+            email: formData.email,
+            name: data.user?.name || 'User',
+            plan: data.user?.plan || 'free'
+          }));
+          
           navigate('/dashboard', { replace: true });
         } else {
           setError('Login failed: No token received from server');
         }
       } else {
-        setError(data.message || data.error || 'Login failed. Please check your credentials.');
+        const errorMessage = data.message || data.error || 'Login failed. Please check your credentials.';
+        setError(errorMessage);
       }
     } catch (error: any) {
       console.error('❌ Login error:', error);
-      setError('Unable to connect to server. Make sure backend is running on port 8080');
+      
+      if (error.name === 'TypeError' && error.message.includes('fetch')) {
+        setError('Unable to connect to server. Please check your connection.');
+      } else {
+        setError(error.message || 'An unexpected error occurred. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -178,7 +320,8 @@ const Login: React.FC = () => {
             padding: '12px 16px',
             borderRadius: '8px',
             marginBottom: '20px',
-            border: '1px solid rgba(239,68,68,0.2)'
+            border: '1px solid rgba(239,68,68,0.2)',
+            fontSize: '14px'
           }}>
             ⚠️ {error}
           </div>
@@ -194,7 +337,7 @@ const Login: React.FC = () => {
             border: '1px solid rgba(59,130,246,0.2)',
             textAlign: 'center'
           }}>
-            🔄 Processing Google login...
+            🔄 Connecting to Google...
           </div>
         )}
 
@@ -218,8 +361,11 @@ const Login: React.FC = () => {
                 color: 'white',
                 fontSize: '16px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                transition: 'border-color 0.3s'
               }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
             />
           </div>
 
@@ -242,8 +388,11 @@ const Login: React.FC = () => {
                 color: 'white',
                 fontSize: '16px',
                 outline: 'none',
-                boxSizing: 'border-box'
+                boxSizing: 'border-box',
+                transition: 'border-color 0.3s'
               }}
+              onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
+              onBlur={(e) => e.target.style.borderColor = 'rgba(255,255,255,0.1)'}
             />
           </div>
 
