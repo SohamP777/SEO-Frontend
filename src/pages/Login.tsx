@@ -2,16 +2,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 
-// Define Vite env types
-interface ImportMetaEnv {
-  VITE_BACKEND_URL?: string;
-  DEV?: boolean;
-  PROD?: boolean;
-}
-
-interface ImportMeta {
-  readonly env: ImportMetaEnv;
-}
 
 const Login: React.FC = () => {
   const [formData, setFormData] = useState({
@@ -25,20 +15,9 @@ const Login: React.FC = () => {
 
   // Get the backend URL from environment with proper fallbacks
   const getBackendUrl = () => {
-    // Production URL
-    const productionUrl = 'https://api.seosps.com';
-    
-    // Check if we're in production or development
-    const isProduction = window.location.hostname !== 'localhost' && 
-                        window.location.hostname !== '127.0.0.1';
-    
-    if (isProduction) {
-      return productionUrl;
-    }
-    
-    // For development, use environment variable or localhost
-    const env = (import.meta as unknown as ImportMeta).env;
-    return env.VITE_BACKEND_URL || 'https://ai-seo-backend-f57j.onrender.com';
+    // Use the Render backend URL directly
+    const backendUrl = 'https://ai-seo-backend-f57j.onrender.com';
+    return backendUrl;
   };
 
   const BACKEND_URL = getBackendUrl();

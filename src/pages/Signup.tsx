@@ -27,10 +27,9 @@ const Signup: React.FC = () => {
 
   // Get backend URL from environment with fallback
   const env = (import.meta as unknown as ImportMeta).env;
-  const BACKEND_URL = env.VITE_BACKEND_URL || 'https://api.seosps.com';
-  // For development, use localhost
-  const isDevelopment = env.DEV || window.location.hostname === 'localhost';
-  const API_URL = isDevelopment ? 'https://ai-seo-backend-f57j.onrender.com' : BACKEND_URL;
+  const BACKEND_URL = env.VITE_BACKEND_URL || 'https://ai-seo-backend-f57j.onrender.com';
+  // For development, use the same backend URL
+  const API_URL = BACKEND_URL;
 
   // Handle Google OAuth callback
   useEffect(() => {
