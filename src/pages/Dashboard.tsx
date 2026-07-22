@@ -1,12 +1,12 @@
 // src/pages/Dashboard.tsx
 import React, { useState, useEffect, useCallback } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   AreaChart, Area
 } from 'recharts';
 
-const BACKEND_URL = 'https://ai-seo-backend-f57j.onrender.com';
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'https://ai-seo-backend-slap.onrender.com';
 
 interface ScanHistory {
   id: string;
@@ -38,18 +38,19 @@ interface DashboardData {
 interface AIGuideReport {
   id: string;
   scanId: string;
-  generatedAt: string;
   recommendations: {
     title: string;
     description: string;
-    priority: 'High' | 'Medium' | 'Low';
+    priority: 'Critical' | 'High' | 'Medium' | 'Low';
     actionItems: string[];
+    source?: string;
   }[];
   estimatedTimeline: string;
   effortLevel: string;
+  guideSource?: string;
+  generatedAt: string;
 }
 
-// Advanced SEO Analysis Interfaces - ONLY REAL DATA FROM BACKEND
 interface AdvancedSEOAnalysis {
   aeo: {
     score: number;
@@ -77,7 +78,18 @@ interface AdvancedSEOAnalysis {
   };
 }
 
+interface TrialData {
+  days_remaining: number;
+  is_expired: boolean;
+  free_trial_used: boolean;
+  plan?: string;
+  message?: string;
+}
+
 const Dashboard: React.FC = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  
   const [loading, setLoading] = useState(true);
   const [dashboardData, setDashboardData] = useState<DashboardData>({
     totalScans: 0,
@@ -96,24 +108,525 @@ const Dashboard: React.FC = () => {
   const [loadingAIReport, setLoadingAIReport] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
-  // Advanced SEO Analysis State - ONLY REAL DATA
+  // Guide data from navigation state
+  const [guideData, setGuideData] = useState<any>(null);
+  const [guideScanId, setGuideScanId] = useState<string | null>(null);
+  
+  // Trial & Subscription State
+  const [trialData, setTrialData] = useState<TrialData | null>(null);
+  const [hasActiveSubscription, setHasActiveSubscription] = useState<boolean>(false);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  
+  // Advanced SEO Analysis State
   const [advancedSEO, setAdvancedSEO] = useState<AdvancedSEOAnalysis | null>(null);
   const [activeAdvancedTab, setActiveAdvancedTab] = useState<'aeo' | 'geo' | 'aio'>('aeo');
   const [loadingAdvanced, setLoadingAdvanced] = useState(false);
 
-  const navigate = useNavigate();
+  // ========== CHECK AUTHENTICATION ==========
+  const checkAuthentication = () => {
+    const token = localStorage.getItem('token');
+    setIsAuthenticated(!!token);
+    return !!token;
+  };
 
-  // Calculate category scores ONLY from REAL backend data
+  // ========== CHECK SUBSCRIPTION & TRIAL STATUS ==========
+  const checkSubscriptionStatus = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setHasActiveSubscription(false);
+        setTrialData(null);
+        return { hasSubscription: false };
+      }
+
+      const response = await fetch(`${BACKEND_URL}/api/payment/subscription/status`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      if (!response.ok) {
+        setHasActiveSubscription(false);
+        return { hasSubscription: false };
+      }
+
+      const data = await response.json();
+      const hasSubscription = data.has_active_subscription === true;
+      setHasActiveSubscription(hasSubscription);
+      
+      if (data.free_trial) {
+        setTrialData({
+          days_remaining: data.free_trial.days_remaining || 0,
+          is_expired: data.free_trial.is_expired || false,
+          free_trial_used: data.free_trial.free_trial_used || false,
+          plan: data.free_trial.plan || 'free',
+          message: data.free_trial.message
+        });
+      } else {
+        setTrialData(null);
+      }
+      
+      return { 
+        hasSubscription, 
+        trialData: data.free_trial || null 
+      };
+      
+    } catch (error) {
+      console.error('Error checking subscription:', error);
+      setHasActiveSubscription(false);
+      return { hasSubscription: false };
+    }
+  };
+
+  // ========== FETCH GUIDE REPORT FROM API ==========
+  const fetchGuideReport = async (scanId: string) => {
+    try {
+      setLoadingAIReport(true);
+      const token = localStorage.getItem('token');
+      if (!token) {
+        console.log('No token found, skipping guide fetch');
+        return;
+      }
+
+      console.log('📋 Fetching AI guide for scanId:', scanId);
+
+      const response = await fetch(`${BACKEND_URL}/api/seo/ai-guide/${scanId}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      if (response.ok) {
+        const data = await response.json();
+        console.log('📋 Guide API Response:', data);
+        
+        if (data.report && data.report.recommendations && data.report.recommendations.length > 0) {
+          setAiGuideReport(data.report);
+          setGuideData(data.report);
+          console.log('✅ Guide loaded successfully:', data.report.recommendations.length, 'recommendations');
+        } else if (data.success && data.report) {
+          setAiGuideReport(data.report);
+          setGuideData(data.report);
+        } else {
+          console.log('ℹ️ No guide found for scanId:', scanId);
+          setAiGuideReport(null);
+          setGuideData(null);
+        }
+      } else {
+        console.log('⚠️ Failed to fetch guide, status:', response.status);
+        setAiGuideReport(null);
+        setGuideData(null);
+      }
+    } catch (error) {
+      console.error('Failed to fetch AI guide report:', error);
+      setAiGuideReport(null);
+      setGuideData(null);
+    } finally {
+      setLoadingAIReport(false);
+    }
+  };
+
+  // ========== RENDER TRIAL BANNER ==========
+  const renderTrialBanner = () => {
+    if (!isAuthenticated) return null;
+    
+    if (hasActiveSubscription) {
+      return (
+        <div style={{
+          background: 'rgba(16,185,129,0.15)',
+          border: '1px solid #10b981',
+          borderRadius: '12px',
+          padding: '12px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}>
+          <span style={{ color: '#10b981', fontSize: '14px' }}>
+            ✅ <strong>Premium Active</strong> - Your subscription is active!
+          </span>
+          <span style={{ color: '#94a3b8', fontSize: '12px' }}>
+            {trialData?.plan?.toUpperCase() || 'Professional'}
+          </span>
+        </div>
+      );
+    }
+
+    if (!trialData) return null;
+
+    if (trialData.is_expired || trialData.free_trial_used) {
+      return (
+        <div style={{
+          background: 'rgba(239,68,68,0.15)',
+          border: '1px solid #ef4444',
+          borderRadius: '12px',
+          padding: '12px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}>
+          <span style={{ color: '#ef4444', fontSize: '14px' }}>
+            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended.'}
+          </span>
+          <Link 
+            to="/pricing" 
+            style={{
+              background: '#ef4444',
+              color: 'white',
+              padding: '6px 16px',
+              borderRadius: '8px',
+              textDecoration: 'none',
+              fontSize: '14px',
+              fontWeight: '500'
+            }}
+          >
+            Subscribe Now
+          </Link>
+        </div>
+      );
+    }
+
+    if (trialData.days_remaining > 0) {
+      const isUrgent = trialData.days_remaining <= 3;
+      const bgColor = isUrgent ? 'rgba(245,158,11,0.15)' : 'rgba(30,144,255,0.15)';
+      const borderColor = isUrgent ? '#f59e0b' : '#1e90ff';
+      const textColor = isUrgent ? '#f59e0b' : '#1e90ff';
+      const buttonBg = isUrgent ? '#f59e0b' : '#1e90ff';
+
+      return (
+        <div style={{
+          background: bgColor,
+          border: `1px solid ${borderColor}`,
+          borderRadius: '12px',
+          padding: '12px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}>
+          <span style={{ color: textColor, fontSize: '14px' }}>
+            {isUrgent ? '⏰' : '🎉'} <strong>Free Trial</strong> - {isUrgent 
+              ? `Only ${trialData.days_remaining} day${trialData.days_remaining > 1 ? 's' : ''} left!` 
+              : `${trialData.days_remaining} days remaining`}
+          </span>
+          <Link 
+            to="/pricing" 
+            style={{
+              background: buttonBg,
+              color: 'white',
+              padding: '6px 16px',
+              borderRadius: '8px',
+              textDecoration: 'none',
+              fontSize: '14px',
+              fontWeight: '500'
+            }}
+          >
+            {isUrgent ? 'Subscribe Now' : 'Upgrade'}
+          </Link>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  // ========== RENDER TRIAL COUNTDOWN WIDGET ==========
+  const renderTrialCountdown = () => {
+    if (!isAuthenticated || !trialData) return null;
+    
+    if (hasActiveSubscription) {
+      return (
+        <div style={{
+          backgroundColor: '#111111',
+          borderRadius: '16px',
+          padding: '20px',
+          border: '1px solid #10b981',
+          minWidth: '200px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #2d2d44' }}>
+            <span style={{ fontSize: '24px' }}>⭐</span>
+            <h3 style={{ color: 'white', fontSize: '16px', fontWeight: '600', margin: 0 }}>Premium Active</h3>
+          </div>
+          <div style={{ textAlign: 'center', padding: '10px 0' }}>
+            <div style={{ fontSize: '14px', color: '#10b981' }}>✅ Active Subscription</div>
+            <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>{trialData.plan?.toUpperCase() || 'Professional'} Plan</div>
+          </div>
+        </div>
+      );
+    }
+
+    if (trialData.is_expired || trialData.free_trial_used) {
+      return (
+        <div style={{
+          backgroundColor: '#111111',
+          borderRadius: '16px',
+          padding: '20px',
+          border: '1px solid #ef4444',
+          minWidth: '200px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #2d2d44' }}>
+            <span style={{ fontSize: '24px' }}>⏰</span>
+            <h3 style={{ color: 'white', fontSize: '16px', fontWeight: '600', margin: 0 }}>Trial Ended</h3>
+          </div>
+          <div style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: '14px', color: '#ef4444' }}>⚠️ Trial Expired</div>
+            <Link to="/pricing" style={{ 
+              display: 'inline-block', 
+              marginTop: '12px', 
+              padding: '8px 20px', 
+              background: '#ef4444', 
+              color: 'white', 
+              borderRadius: '8px', 
+              textDecoration: 'none', 
+              fontSize: '13px', 
+              fontWeight: '500' 
+            }}>
+              Subscribe Now
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
+    if (trialData.days_remaining > 0) {
+      const totalDays = 7;
+      const percentageUsed = ((totalDays - trialData.days_remaining) / totalDays) * 100;
+      const isUrgent = trialData.days_remaining <= 3;
+      const progressColor = isUrgent ? '#ef4444' : trialData.days_remaining <= 5 ? '#f59e0b' : '#3b82f6';
+
+      return (
+        <div style={{
+          backgroundColor: '#111111',
+          borderRadius: '16px',
+          padding: '20px',
+          border: `1px solid ${progressColor}`,
+          minWidth: '200px'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px', paddingBottom: '12px', borderBottom: '1px solid #2d2d44' }}>
+            <span style={{ fontSize: '24px' }}>⏳</span>
+            <h3 style={{ color: 'white', fontSize: '16px', fontWeight: '600', margin: 0 }}>Free Trial</h3>
+          </div>
+          
+          <div style={{ textAlign: 'center', marginBottom: '16px' }}>
+            <div style={{ fontSize: '36px', fontWeight: 'bold', color: progressColor }}>{trialData.days_remaining}</div>
+            <div style={{ color: '#94a3b8', fontSize: '13px' }}>days remaining</div>
+          </div>
+          
+          <div style={{ width: '100%' }}>
+            <div style={{ width: '100%', height: '6px', backgroundColor: '#2d2d44', borderRadius: '4px', overflow: 'hidden' }}>
+              <div style={{ 
+                width: `${Math.min(100, percentageUsed)}%`, 
+                height: '100%', 
+                backgroundColor: progressColor, 
+                borderRadius: '4px',
+                transition: 'width 0.5s ease'
+              }} />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px' }}>
+              <span style={{ color: '#6b7280', fontSize: '9px' }}>Day 0</span>
+              <span style={{ color: '#6b7280', fontSize: '9px' }}>Day {totalDays}</span>
+            </div>
+          </div>
+          
+          <div style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
+              <span style={{ fontSize: '14px' }}>✅</span>
+              <span style={{ color: '#d1d5db', fontSize: '12px' }}>Full SEO Analysis</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
+              <span style={{ fontSize: '14px' }}>{hasActiveSubscription || !trialData.is_expired ? '✅' : '🔒'}</span>
+              <span style={{ color: '#d1d5db', fontSize: '12px' }}>Auto-Fix Issues</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
+              <span style={{ fontSize: '14px' }}>✅</span>
+              <span style={{ color: '#d1d5db', fontSize: '12px' }}>AI-Powered Reports</span>
+            </div>
+          </div>
+          
+          {isUrgent && (
+            <Link to="/pricing" style={{
+              display: 'block',
+              width: '100%',
+              padding: '10px',
+              marginTop: '16px',
+              background: '#ef4444',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              textAlign: 'center',
+              textDecoration: 'none',
+              fontWeight: '600',
+              fontSize: '13px'
+            }}>
+              Subscribe Now
+            </Link>
+          )}
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  // ========== RENDER AI MANUAL GUIDE ==========
+  const renderAIManualGuide = () => {
+    const report = guideData || aiGuideReport;
+    
+    if (!report || !report.recommendations || report.recommendations.length === 0) {
+      return (
+        <div style={styles.guideContainer}>
+          <div style={styles.guideHeaderSection}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+              <span style={{ fontSize: '40px' }}>📋</span>
+              <div>
+                <h2 style={{ color: '#1e90ff', margin: 0, fontSize: '28px' }}>AI Manual Guide</h2>
+                <p style={{ color: '#94a3b8', margin: '5px 0 0 0' }}>No guide available for this scan</p>
+              </div>
+            </div>
+          </div>
+          <div style={{ textAlign: 'center', padding: '40px' }}>
+            <p style={{ color: '#94a3b8' }}>No recommendations found. Run a new scan to generate an AI guide.</p>
+            <Link to="/analyzer" style={{
+              display: 'inline-block',
+              marginTop: '20px',
+              padding: '12px 28px',
+              background: '#1e90ff',
+              color: 'white',
+              borderRadius: '10px',
+              textDecoration: 'none',
+              fontWeight: '500'
+            }}>
+              🔍 Run New Scan
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
+    const recommendations = report.recommendations || [];
+    const estimatedTimeline = report.estimatedTimeline || '2-4 weeks';
+    const effortLevel = report.effortLevel || 'Medium';
+    const guideSource = report.guideSource || 'manual';
+
+    return (
+      <div style={styles.guideContainer}>
+        <div style={styles.guideHeaderSection}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+            <span style={{ fontSize: '40px' }}>📋</span>
+            <div>
+              <h2 style={{ color: '#1e90ff', margin: 0, fontSize: '28px' }}>AI Manual Guide</h2>
+              <p style={{ color: '#94a3b8', margin: '5px 0 0 0' }}>
+                {guideSource === 'openai' ? '🤖 AI-Powered' : '📝 Manual'} Guide • 
+                {report.generatedAt ? ` Generated ${new Date(report.generatedAt).toLocaleDateString()}` : ' Today'}
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <span style={styles.guideBadge}>⏱️ {estimatedTimeline}</span>
+            <span style={styles.guideBadge}>💪 {effortLevel} Effort</span>
+            {guideSource === 'openai' && (
+              <span style={{ ...styles.guideBadge, background: 'rgba(16,185,129,0.2)', color: '#10b981' }}>
+                ✨ AI Generated
+              </span>
+            )}
+          </div>
+        </div>
+
+        <p style={{ color: '#94a3b8', marginBottom: '25px', fontSize: '14px' }}>
+          🎯 Follow this step-by-step guide to fix all SEO issues on your website. 
+          Each recommendation includes priority level and action items.
+        </p>
+
+        {recommendations.map((rec: any, index: number) => {
+          const priorityColor = rec.priority === 'Critical' ? '#ef4444' :
+                               rec.priority === 'High' ? '#f59e0b' :
+                               rec.priority === 'Medium' ? '#3b82f6' : '#10b981';
+          
+          return (
+            <div key={index} style={{
+              ...styles.guideItem,
+              borderLeft: `4px solid ${priorityColor}`
+            }}>
+              <div style={styles.guideItemHeader}>
+                <h4 style={{ color: 'white', margin: 0, fontSize: '18px' }}>{rec.title}</h4>
+                <span style={{
+                  ...styles.priorityBadge,
+                  background: priorityColor
+                }}>
+                  {rec.priority || 'Medium'}
+                </span>
+              </div>
+              
+              <p style={{ color: '#cbd5e1', marginBottom: '12px', fontSize: '14px' }}>
+                {rec.description}
+              </p>
+              
+              <div style={styles.actionItemsContainer}>
+                <strong style={{ color: '#94a3b8', fontSize: '13px', display: 'block', marginBottom: '8px' }}>
+                  📌 Action Items:
+                </strong>
+                <ul style={{ margin: 0, paddingLeft: '20px' }}>
+                  {(rec.actionItems || []).map((item: string, i: number) => (
+                    <li key={i} style={{ color: '#cbd5e1', fontSize: '13px', marginBottom: '6px' }}>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {rec.source && (
+                <div style={{ marginTop: '10px', fontSize: '11px', color: '#64748b' }}>
+                  Source: {rec.source === 'openai' ? '🤖 AI' : '📝 Manual'}
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        <div style={styles.guideActions}>
+          <button 
+            onClick={() => {
+              setGuideData(null);
+              setAiGuideReport(null);
+              setGuideScanId(null);
+              navigate('/analyzer');
+            }}
+            style={styles.backButton}
+          >
+            ← Back to Analyzer
+          </button>
+          <button 
+            onClick={() => {
+              setGuideData(null);
+              setAiGuideReport(null);
+              setGuideScanId(null);
+              loadRealData();
+            }}
+            style={styles.dashboardButton}
+          >
+            📊 View Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // ========== CALCULATE CATEGORY SCORES ==========
   const calculateRealCategoryScores = (scan: ScanHistory) => {
-    // If no real issues data exists, return empty array - NO FAKE DATA
     if (!scan.issues || scan.issues.length === 0) {
-      return []; // Return empty array instead of fake data
+      return [];
     }
     
     const issues = scan.issues || [];
     const recommendations = scan.recommendations || [];
     
-    // Only calculate if we have real issues
     if (issues.length === 0) {
       return [];
     }
@@ -150,7 +663,6 @@ const Dashboard: React.FC = () => {
     const mobileRecs = countRecsInCategory(['mobile', 'responsive', 'viewport']);
     const mobileScore = Math.max(0, Math.min(100, 100 - (mobileIssues * 8) - (mobileRecs * 4)));
     
-    // Only return categories that have actual data
     const categories = [];
     if (onPageIssues > 0 || onPageRecs > 0) {
       categories.push({ name: 'On-Page SEO', score: onPageScore, color: '#3b82f6', issuesCount: onPageIssues });
@@ -171,7 +683,7 @@ const Dashboard: React.FC = () => {
     return categories;
   };
 
-  // Fetch Advanced SEO Analysis (AEO, GEO, AIO) - ONLY REAL DATA FROM BACKEND
+  // ========== FETCH ADVANCED SEO ANALYSIS ==========
   const fetchAdvancedSEOAnalysis = async (scanId: string) => {
     try {
       setLoadingAdvanced(true);
@@ -187,7 +699,6 @@ const Dashboard: React.FC = () => {
 
       if (response.ok) {
         const data = await response.json();
-        // ONLY set data if it exists and has real values
         if (data.analysis && data.analysis.aeo) {
           setAdvancedSEO({
             aeo: {
@@ -229,7 +740,7 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  // Fetch user's scan history from backend
+  // ========== FETCH USER SCANS ==========
   const fetchUserScans = async () => {
     try {
       const token = localStorage.getItem('token');
@@ -262,47 +773,22 @@ const Dashboard: React.FC = () => {
     }
   };
 
-  // Fetch AI Guide Report from backend
-  const fetchAIGuideReport = async (scanId: string) => {
-    try {
-      setLoadingAIReport(true);
-      const token = localStorage.getItem('token');
-      if (!token) return;
-      
-      const response = await fetch(`${BACKEND_URL}/api/seo/ai-guide/${scanId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        }
-      });
-      
-      if (response.ok) {
-        const data = await response.json();
-        if (data.report) {
-          setAiGuideReport(data.report);
-        } else {
-          setAiGuideReport(null);
-        }
-      } else {
-        setAiGuideReport(null);
-      }
-    } catch (error) {
-      console.error('Failed to fetch AI guide report:', error);
-      setAiGuideReport(null);
-    } finally {
-      setLoadingAIReport(false);
-    }
-  };
-
-  // Load REAL data from backend
+  // ========== LOAD REAL DATA ==========
   const loadRealData = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       
+      const isAuth = checkAuthentication();
+      if (!isAuth) {
+        navigate('/login');
+        return;
+      }
+      
+      await checkSubscriptionStatus();
+      
       const scans = await fetchUserScans();
       
-      // If no scans, show empty state - NO FAKE DATA
       if (!scans || scans.length === 0) {
         setDashboardData({
           totalScans: 0,
@@ -322,7 +808,6 @@ const Dashboard: React.FC = () => {
         return;
       }
       
-      // Sort by date (newest first)
       scans.sort((a: ScanHistory, b: ScanHistory) => 
         new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
@@ -330,7 +815,6 @@ const Dashboard: React.FC = () => {
       const totalScans = scans.length;
       const latestScan = scans[0] || null;
       
-      // Calculate REAL metrics from backend data
       const currentScore = latestScan?.score || 0;
       const averageScore = totalScans > 0 
         ? Math.round(scans.reduce((sum: number, s: ScanHistory) => sum + (s.score || 0), 0) / totalScans)
@@ -363,10 +847,14 @@ const Dashboard: React.FC = () => {
       
       setSelectedScan(latestScan);
       
-      // Fetch advanced SEO analysis for the latest scan - ONLY REAL DATA
       if (latestScan && latestScan.id) {
         await fetchAdvancedSEOAnalysis(latestScan.id);
-        await fetchAIGuideReport(latestScan.id);
+        
+        // Only fetch guide if not already loaded from navigation
+        if (!guideData && !aiGuideReport && !guideScanId) {
+          console.log('📋 Fetching guide for latest scan:', latestScan.id);
+          await fetchGuideReport(latestScan.id);
+        }
       }
       
     } catch (error) {
@@ -377,20 +865,44 @@ const Dashboard: React.FC = () => {
     }
   }, [navigate]);
 
-  // Auto-refresh every 5 minutes to get latest REAL data
+  // ========== EFFECTS ==========
   useEffect(() => {
+    // Check for guide data from navigation state
+    if (location.state?.guideData) {
+      setGuideData(location.state.guideData);
+      console.log('📋 Guide Data Received from navigation:', location.state.guideData);
+    }
+    
+    // Check for scanId from navigation state
+    if (location.state?.scanId) {
+      setGuideScanId(location.state.scanId);
+      console.log('📋 ScanId received from navigation:', location.state.scanId);
+      // Fetch guide if we have scanId but no guideData
+      if (!location.state?.guideData) {
+        fetchGuideReport(location.state.scanId);
+      }
+    }
+    
+    // Check for payment success
+    if (location.state?.paymentSuccess && location.state?.scanId) {
+      console.log('💰 Payment success, fetching guide for scan:', location.state.scanId);
+      fetchGuideReport(location.state.scanId);
+    }
+    
+    // Load dashboard data
     loadRealData();
     
     const intervalId = setInterval(() => {
-      loadRealData();
+      if (!guideData && !aiGuideReport) {
+        loadRealData();
+      }
     }, 300000);
     
     return () => {
       clearInterval(intervalId);
     };
-  }, [loadRealData]);
+  }, [loadRealData, location]);
 
-  // Auth check
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) {
@@ -398,6 +910,7 @@ const Dashboard: React.FC = () => {
     }
   }, [navigate]);
 
+  // ========== HELPER FUNCTIONS ==========
   const getScoreColor = (score: number) => {
     if (score >= 85) return '#10b981';
     if (score >= 70) return '#34d399';
@@ -416,10 +929,12 @@ const Dashboard: React.FC = () => {
   };
 
   const getPriorityStyle = (priority: string) => {
-    if (priority === 'High') {
+    if (priority === 'Critical') {
       return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#ef4444', color: 'white' };
-    } else if (priority === 'Medium') {
+    } else if (priority === 'High') {
       return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#f59e0b', color: 'white' };
+    } else if (priority === 'Medium') {
+      return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#3b82f6', color: 'white' };
     } else {
       return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#10b981', color: 'white' };
     }
@@ -451,7 +966,7 @@ const Dashboard: React.FC = () => {
     });
   };
 
-  // Render AEO Details - ONLY REAL DATA
+  // ========== RENDER AEO DETAILS ==========
   const renderAEODetails = () => {
     if (!advancedSEO?.aeo) {
       return (
@@ -463,7 +978,6 @@ const Dashboard: React.FC = () => {
     }
 
     const aeo = advancedSEO.aeo;
-    // Check if we have REAL data (not just zeros/empties)
     const hasRealData = aeo.score > 0 || aeo.issues.length > 0 || aeo.goodFindings.length > 0;
     
     if (!hasRealData) {
@@ -545,7 +1059,7 @@ const Dashboard: React.FC = () => {
     );
   };
 
-  // Render GEO Details - ONLY REAL DATA
+  // ========== RENDER GEO DETAILS ==========
   const renderGEODetails = () => {
     if (!advancedSEO?.geo) {
       return (
@@ -638,7 +1152,7 @@ const Dashboard: React.FC = () => {
     );
   };
 
-  // Render AIO Details - ONLY REAL DATA
+  // ========== RENDER AIO DETAILS ==========
   const renderAIODetails = () => {
     if (!advancedSEO?.aio) {
       return (
@@ -731,7 +1245,7 @@ const Dashboard: React.FC = () => {
     );
   };
 
-  // Render Advanced SEO Tabs (AEO, GEO, AIO) - ONLY REAL DATA
+  // ========== RENDER ADVANCED SEO TABS ==========
   const renderAdvancedSEOTabs = () => {
     if (loadingAdvanced) {
       return (
@@ -742,7 +1256,6 @@ const Dashboard: React.FC = () => {
       );
     }
 
-    // Check if we have any REAL advanced data
     const hasAdvancedData = advancedSEO && (
       (advancedSEO.aeo && (advancedSEO.aeo.score > 0 || advancedSEO.aeo.issues.length > 0)) ||
       (advancedSEO.geo && (advancedSEO.geo.score > 0 || advancedSEO.geo.issues.length > 0)) ||
@@ -796,7 +1309,6 @@ const Dashboard: React.FC = () => {
           paddingBottom: '15px'
         }}>
           {tabs.map((tab) => {
-            // Check if this tab has real data
             const hasData = advancedSEO && (
               (tab.id === 'aeo' && (advancedSEO.aeo?.score > 0 || advancedSEO.aeo?.issues?.length > 0)) ||
               (tab.id === 'geo' && (advancedSEO.geo?.score > 0 || advancedSEO.geo?.issues?.length > 0)) ||
@@ -834,318 +1346,341 @@ const Dashboard: React.FC = () => {
     );
   };
 
-  if (loading) {
-    return (
-      <div style={styles.loadingContainer}>
-        <div style={styles.spinner}></div>
-        <p style={styles.loadingText}>Loading dashboard...</p>
-      </div>
-    );
-  }
+  // ========== RENDER NORMAL DASHBOARD ==========
+  const renderDashboard = () => {
+    if (loading) {
+      return (
+        <div style={styles.loadingContainer}>
+          <div style={styles.spinner}></div>
+          <p style={styles.loadingText}>Loading dashboard...</p>
+        </div>
+      );
+    }
 
-  if (error) {
+    if (error) {
+      return (
+        <div style={styles.container}>
+          <div style={styles.errorContainer}>
+            <div style={styles.errorIcon}>⚠️</div>
+            <h2 style={styles.errorTitle}>Error Loading Dashboard</h2>
+            <p style={styles.errorText}>{error}</p>
+            <button onClick={loadRealData} style={styles.retryBtn}>Try Again</button>
+          </div>
+        </div>
+      );
+    }
+
+    const grade = getScoreGrade(dashboardData.currentScore);
+    const scoreColor = getScoreColor(dashboardData.currentScore);
+
+    const scoreTrendData = dashboardData.recentScans.length > 0 
+      ? [...dashboardData.recentScans].reverse().slice(-10).map(scan => ({
+          date: formatDate(scan.createdAt),
+          score: scan.score
+        }))
+      : [];
+
+    const categoryScores = selectedScan && selectedScan.issues && selectedScan.issues.length > 0 
+      ? calculateRealCategoryScores(selectedScan) 
+      : [];
+
     return (
       <div style={styles.container}>
-        <div style={styles.errorContainer}>
-          <div style={styles.errorIcon}>⚠️</div>
-          <h2 style={styles.errorTitle}>Error Loading Dashboard</h2>
-          <p style={styles.errorText}>{error}</p>
-          <button onClick={loadRealData} style={styles.retryBtn}>Try Again</button>
-        </div>
-      </div>
-    );
-  }
+        <style>{`
+          @keyframes spin {
+            to { transform: rotate(360deg); }
+          }
+          @keyframes slideIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          .slide-in { animation: slideIn 0.3s ease-out; }
+          .card-hover { transition: transform 0.2s ease, box-shadow 0.2s ease; }
+          .card-hover:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3); }
+        `}</style>
 
-  const grade = getScoreGrade(dashboardData.currentScore);
-  const scoreColor = getScoreColor(dashboardData.currentScore);
-
-  // Only create trend data from REAL scan data
-  const scoreTrendData = dashboardData.recentScans.length > 0 
-    ? [...dashboardData.recentScans].reverse().slice(-10).map(scan => ({
-        date: formatDate(scan.createdAt),
-        score: scan.score
-      }))
-    : [];
-
-  // Only calculate category scores if we have REAL data
-  const categoryScores = selectedScan && selectedScan.issues && selectedScan.issues.length > 0 
-    ? calculateRealCategoryScores(selectedScan) 
-    : [];
-
-  return (
-    <div style={styles.container}>
-      <style>{`
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-        @keyframes slideIn {
-          from { opacity: 0; transform: translateY(20px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        .slide-in { animation: slideIn 0.3s ease-out; }
-        .card-hover { transition: transform 0.2s ease, box-shadow 0.2s ease; }
-        .card-hover:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3); }
-      `}</style>
-
-      <div style={styles.header}>
-        <div>
-          <h1 style={styles.title}>
-            <span style={styles.titleIcon}>📊</span>
-            SEO Dashboard
-          </h1>
-          <p style={styles.subtitle}>Real SEO data from your website scans</p>
-        </div>
-        <div style={styles.headerActions}>
-          <Link to="/analyzer" style={styles.homeBtn}>🔍 New Scan</Link>
-          <Link to="/" style={styles.homeBtn}>← Back to Home</Link>
-          <button onClick={handleLogout} style={styles.logoutBtn}>Logout</button>
-        </div>
-      </div>
-
-      {dashboardData.totalScans === 0 ? (
-        <div style={styles.emptyState}>
-          <div style={styles.emptyIcon}>🔍</div>
-          <h2 style={styles.emptyTitle}>No SEO Scans Yet</h2>
-          <p style={styles.emptyText}>Run your first website analysis to see real SEO data here</p>
-          <Link to="/analyzer" style={styles.emptyBtn}>Start Your First Scan →</Link>
-        </div>
-      ) : (
-        <div className="slide-in">
-          <div style={styles.heroCard} className="card-hover">
-            <div style={styles.heroLeft}>
-              <div style={styles.scoreContainer}>
-                <svg width="160" height="160" viewBox="0 0 160 160">
-                  <circle cx="80" cy="80" r="70" fill="none" stroke="#2d2d44" strokeWidth="12" />
-                  <circle 
-                    cx="80" cy="80" r="70" fill="none" 
-                    stroke={scoreColor} strokeWidth="12" 
-                    strokeDasharray={`${(dashboardData.currentScore / 100) * 440} 440`}
-                    strokeLinecap="round"
-                    transform="rotate(-90 80 80)"
-                  />
-                </svg>
-                <div style={styles.scoreText}>
-                  <span style={{ ...styles.scoreNumber, color: scoreColor }}>{dashboardData.currentScore}</span>
-                  <span style={styles.scoreTotal}>/100</span>
-                </div>
-              </div>
-              <div style={styles.heroInfo}>
-                <div style={{ ...styles.gradeBadge, backgroundColor: `${grade.color}15`, color: grade.color }}>
-                  Grade {grade.letter} • {grade.label}
-                </div>
-                <h2 style={styles.heroUrl}>{selectedScan?.url || 'N/A'}</h2>
-                <p style={styles.heroDate}>Last scanned: {selectedScan ? formatDate(selectedScan.createdAt) : 'Never'}</p>
-                {selectedScan?.issuesFound !== undefined && (
-                  <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '4px' }}>
-                    {selectedScan.issuesFound} issues found • {selectedScan.issuesFixed || 0} fixed
-                  </p>
-                )}
-              </div>
-            </div>
-            <div style={styles.heroStats}>
-              <div style={styles.heroStat}>
-                <span style={styles.heroStatValue}>{selectedScan?.issuesFound || 0}</span>
-                <span style={styles.heroStatLabel}>Issues Found</span>
-                {selectedScan?.criticalIssues && selectedScan.criticalIssues > 0 && (
-                  <span style={styles.criticalTag}>{selectedScan.criticalIssues} Critical</span>
-                )}
-              </div>
-              <div style={styles.heroStat}>
-                <span style={{ ...styles.heroStatValue, color: '#10b981' }}>{selectedScan?.issuesFixed || 0}</span>
-                <span style={styles.heroStatLabel}>Issues Fixed</span>
-              </div>
-              <div style={styles.heroStat}>
-                <span style={{ ...styles.heroStatValue, color: dashboardData.improvement >= 0 ? '#10b981' : '#ef4444' }}>
-                  {dashboardData.improvement !== 0 ? (dashboardData.improvement >= 0 ? '+' : '') + dashboardData.improvement : '—'}
-                </span>
-                <span style={styles.heroStatLabel}>Points Gained</span>
-              </div>
-            </div>
+        <div style={styles.header}>
+          <div>
+            <h1 style={styles.title}>
+              <span style={styles.titleIcon}>📊</span>
+              SEO Dashboard
+            </h1>
+            <p style={styles.subtitle}>Real SEO data from your website scans</p>
           </div>
-
-          <div style={styles.statsGrid}>
-            <div style={styles.statCard} className="card-hover">
-              <div style={styles.statIcon}>🌐</div>
-              <div style={styles.statValue}>{dashboardData.totalScans}</div>
-              <div style={styles.statLabel}>Total Scans</div>
-            </div>
-            <div style={styles.statCard} className="card-hover">
-              <div style={styles.statIcon}>📈</div>
-              <div style={styles.statValue}>{dashboardData.averageScore}</div>
-              <div style={styles.statLabel}>Average Score</div>
-            </div>
-            <div style={styles.statCard} className="card-hover">
-              <div style={styles.statIcon}>✅</div>
-              <div style={styles.statValue}>{dashboardData.totalIssuesFixed}</div>
-              <div style={styles.statLabel}>Total Fixed</div>
-            </div>
-            <div style={styles.statCard} className="card-hover">
-              <div style={styles.statIcon}>🏆</div>
-              <div style={styles.statValue}>{dashboardData.bestScore}</div>
-              <div style={styles.statLabel}>Best Score</div>
-            </div>
+          <div style={styles.headerActions}>
+            <Link to="/analyzer" style={styles.homeBtn}>🔍 New Scan</Link>
+            <Link to="/" style={styles.homeBtn}>← Back to Home</Link>
+            <button onClick={handleLogout} style={styles.logoutBtn}>Logout</button>
           </div>
+        </div>
 
-          {scoreTrendData.length > 1 && (
-            <div style={styles.chartCard} className="card-hover">
-              <h3 style={styles.chartTitle}>📈 SEO Score Improvement Over Time</h3>
-              <ResponsiveContainer width="100%" height={250}>
-                <AreaChart data={scoreTrendData}>
-                  <defs>
-                    <linearGradient id="scoreGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#2d2d44" />
-                  <XAxis dataKey="date" stroke="#6b7280" fontSize={12} />
-                  <YAxis stroke="#6b7280" fontSize={12} domain={[0, 100]} />
-                  <Tooltip contentStyle={{ background: '#1a1a2e', border: '1px solid #3b82f6', borderRadius: '8px' }} />
-                  <Area type="monotone" dataKey="score" stroke="#3b82f6" strokeWidth={2} fill="url(#scoreGradient)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          )}
+        {renderTrialBanner()}
 
-          {/* Only show category scores if we have REAL data */}
-          {categoryScores.length > 0 && (
-            <div style={styles.chartCard} className="card-hover">
-              <h3 style={styles.chartTitle}>🎯 Category Performance (Based on Real Issues)</h3>
-              <div style={styles.categoryList}>
-                {categoryScores.map((cat, idx) => (
-                  <div key={idx} style={styles.categoryItem}>
-                    <div style={styles.categoryHeader}>
-                      <span style={{ color: cat.color, fontSize: '14px' }}>●</span>
-                      <span style={styles.categoryName}>{cat.name}</span>
-                      <span style={{ ...styles.categoryScore, color: cat.score >= 70 ? '#10b981' : cat.score >= 50 ? '#f59e0b' : '#ef4444' }}>
-                        {cat.score}/100
+        {dashboardData.totalScans === 0 ? (
+          <div style={styles.emptyState}>
+            <div style={styles.emptyIcon}>🔍</div>
+            <h2 style={styles.emptyTitle}>No SEO Scans Yet</h2>
+            <p style={styles.emptyText}>Run your first website analysis to see real SEO data here</p>
+            <Link to="/analyzer" style={styles.emptyBtn}>Start Your First Scan →</Link>
+          </div>
+        ) : (
+          <div className="slide-in">
+            <div style={styles.trialGrid}>
+              <div style={styles.trialWidget}>
+                {renderTrialCountdown()}
+              </div>
+              
+              <div style={styles.mainContent}>
+                <div style={styles.heroCard} className="card-hover">
+                  <div style={styles.heroLeft}>
+                    <div style={styles.scoreContainer}>
+                      <svg width="160" height="160" viewBox="0 0 160 160">
+                        <circle cx="80" cy="80" r="70" fill="none" stroke="#2d2d44" strokeWidth="12" />
+                        <circle 
+                          cx="80" cy="80" r="70" fill="none" 
+                          stroke={scoreColor} strokeWidth="12" 
+                          strokeDasharray={`${(dashboardData.currentScore / 100) * 440} 440`}
+                          strokeLinecap="round"
+                          transform="rotate(-90 80 80)"
+                        />
+                      </svg>
+                      <div style={styles.scoreText}>
+                        <span style={{ ...styles.scoreNumber, color: scoreColor }}>{dashboardData.currentScore}</span>
+                        <span style={styles.scoreTotal}>/100</span>
+                      </div>
+                    </div>
+                    <div style={styles.heroInfo}>
+                      <div style={{ ...styles.gradeBadge, backgroundColor: `${grade.color}15`, color: grade.color }}>
+                        Grade {grade.letter} • {grade.label}
+                      </div>
+                      <h2 style={styles.heroUrl}>{selectedScan?.url || 'N/A'}</h2>
+                      <p style={styles.heroDate}>Last scanned: {selectedScan ? formatDate(selectedScan.createdAt) : 'Never'}</p>
+                      {selectedScan?.issuesFound !== undefined && (
+                        <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '4px' }}>
+                          {selectedScan.issuesFound} issues found • {selectedScan.issuesFixed || 0} fixed
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div style={styles.heroStats}>
+                    <div style={styles.heroStat}>
+                      <span style={styles.heroStatValue}>{selectedScan?.issuesFound || 0}</span>
+                      <span style={styles.heroStatLabel}>Issues Found</span>
+                      {selectedScan?.criticalIssues && selectedScan.criticalIssues > 0 && (
+                        <span style={styles.criticalTag}>{selectedScan.criticalIssues} Critical</span>
+                      )}
+                    </div>
+                    <div style={styles.heroStat}>
+                      <span style={{ ...styles.heroStatValue, color: '#10b981' }}>{selectedScan?.issuesFixed || 0}</span>
+                      <span style={styles.heroStatLabel}>Issues Fixed</span>
+                    </div>
+                    <div style={styles.heroStat}>
+                      <span style={{ ...styles.heroStatValue, color: dashboardData.improvement >= 0 ? '#10b981' : '#ef4444' }}>
+                        {dashboardData.improvement !== 0 ? (dashboardData.improvement >= 0 ? '+' : '') + dashboardData.improvement : '—'}
                       </span>
+                      <span style={styles.heroStatLabel}>Points Gained</span>
                     </div>
-                    <div style={styles.categoryBarContainer}>
-                      <div style={{ ...styles.categoryBar, width: `${cat.score}%`, backgroundColor: cat.color }} />
+                  </div>
+                </div>
+
+                <div style={styles.statsGrid}>
+                  <div style={styles.statCard} className="card-hover">
+                    <div style={styles.statIcon}>🌐</div>
+                    <div style={styles.statValue}>{dashboardData.totalScans}</div>
+                    <div style={styles.statLabel}>Total Scans</div>
+                  </div>
+                  <div style={styles.statCard} className="card-hover">
+                    <div style={styles.statIcon}>📈</div>
+                    <div style={styles.statValue}>{dashboardData.averageScore}</div>
+                    <div style={styles.statLabel}>Average Score</div>
+                  </div>
+                  <div style={styles.statCard} className="card-hover">
+                    <div style={styles.statIcon}>✅</div>
+                    <div style={styles.statValue}>{dashboardData.totalIssuesFixed}</div>
+                    <div style={styles.statLabel}>Total Fixed</div>
+                  </div>
+                  <div style={styles.statCard} className="card-hover">
+                    <div style={styles.statIcon}>🏆</div>
+                    <div style={styles.statValue}>{dashboardData.bestScore}</div>
+                    <div style={styles.statLabel}>Best Score</div>
+                  </div>
+                </div>
+
+                {scoreTrendData.length > 1 && (
+                  <div style={styles.chartCard} className="card-hover">
+                    <h3 style={styles.chartTitle}>📈 SEO Score Improvement Over Time</h3>
+                    <ResponsiveContainer width="100%" height={250}>
+                      <AreaChart data={scoreTrendData}>
+                        <defs>
+                          <linearGradient id="scoreGradient" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3}/>
+                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#2d2d44" />
+                        <XAxis dataKey="date" stroke="#6b7280" fontSize={12} />
+                        <YAxis stroke="#6b7280" fontSize={12} domain={[0, 100]} />
+                        <Tooltip contentStyle={{ background: '#1a1a2e', border: '1px solid #3b82f6', borderRadius: '8px' }} />
+                        <Area type="monotone" dataKey="score" stroke="#3b82f6" strokeWidth={2} fill="url(#scoreGradient)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+
+                {categoryScores.length > 0 && (
+                  <div style={styles.chartCard} className="card-hover">
+                    <h3 style={styles.chartTitle}>🎯 Category Performance (Based on Real Issues)</h3>
+                    <div style={styles.categoryList}>
+                      {categoryScores.map((cat, idx) => (
+                        <div key={idx} style={styles.categoryItem}>
+                          <div style={styles.categoryHeader}>
+                            <span style={{ color: cat.color, fontSize: '14px' }}>●</span>
+                            <span style={styles.categoryName}>{cat.name}</span>
+                            <span style={{ ...styles.categoryScore, color: cat.score >= 70 ? '#10b981' : cat.score >= 50 ? '#f59e0b' : '#ef4444' }}>
+                              {cat.score}/100
+                            </span>
+                          </div>
+                          <div style={styles.categoryBarContainer}>
+                            <div style={{ ...styles.categoryBar, width: `${cat.score}%`, backgroundColor: cat.color }} />
+                          </div>
+                          {cat.issuesCount > 0 && (
+                            <div style={styles.categoryIssues}>{cat.issuesCount} issue{cat.issuesCount !== 1 ? 's' : ''} affecting this category</div>
+                          )}
+                        </div>
+                      ))}
                     </div>
-                    {cat.issuesCount > 0 && (
-                      <div style={styles.categoryIssues}>{cat.issuesCount} issue{cat.issuesCount !== 1 ? 's' : ''} affecting this category</div>
-                    )}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                )}
 
-          {/* Advanced SEO Section - AEO, GEO, AIO - ONLY REAL DATA */}
-          <div style={styles.chartCard} className="card-hover">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
-              <h3 style={{ ...styles.chartTitle, marginBottom: 0 }}>🧠 Advanced SEO Analysis</h3>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <span style={{ fontSize: '11px', color: '#10b981', background: 'rgba(16,185,129,0.15)', padding: '2px 10px', borderRadius: '12px' }}>AEO</span>
-                <span style={{ fontSize: '11px', color: '#8b5cf6', background: 'rgba(139,92,246,0.15)', padding: '2px 10px', borderRadius: '12px' }}>GEO</span>
-                <span style={{ fontSize: '11px', color: '#f59e0b', background: 'rgba(245,158,11,0.15)', padding: '2px 10px', borderRadius: '12px' }}>AIO</span>
-              </div>
-            </div>
-            <p style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '20px' }}>
-              Real data from backend analysis - optimize for AI-powered search engines
-            </p>
-            {renderAdvancedSEOTabs()}
-          </div>
-
-          {loadingAIReport ? (
-            <div style={styles.loadingCard}>
-              <div style={styles.spinnerSmall}></div>
-              <p style={styles.loadingCardText}>Loading AI guide report...</p>
-            </div>
-          ) : aiGuideReport ? (
-            <div style={styles.guideCard} className="card-hover">
-              <div style={styles.guideHeader}>
-                <div>
-                  <span style={styles.guideIcon}>🤖</span>
-                  <span style={styles.guideTitle}>AI-Powered SEO Guide Report</span>
-                </div>
-                <div style={styles.guideMeta}>
-                  <span style={styles.guideBadge}>Generated by AI</span>
-                  <span style={styles.guideBadge}>Effort: {aiGuideReport.effortLevel}</span>
-                  <span style={styles.guideBadge}>Timeline: {aiGuideReport.estimatedTimeline}</span>
-                </div>
-              </div>
-              
-              <p style={styles.guideDescription}>
-                Based on your website analysis, here's a personalized guide to improve your SEO ranking.
-              </p>
-              
-              {aiGuideReport.recommendations.map((rec, idx) => (
-                <div key={idx} style={styles.guideSection}>
-                  <div style={styles.guideSectionHeader}>
-                    <span style={getPriorityStyle(rec.priority)}>{rec.priority} Priority</span>
-                    <h4 style={styles.guideSectionTitle}>{rec.title}</h4>
+                <div style={styles.chartCard} className="card-hover">
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+                    <h3 style={{ ...styles.chartTitle, marginBottom: 0 }}>🧠 Advanced SEO Analysis</h3>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <span style={{ fontSize: '11px', color: '#10b981', background: 'rgba(16,185,129,0.15)', padding: '2px 10px', borderRadius: '12px' }}>AEO</span>
+                      <span style={{ fontSize: '11px', color: '#8b5cf6', background: 'rgba(139,92,246,0.15)', padding: '2px 10px', borderRadius: '12px' }}>GEO</span>
+                      <span style={{ fontSize: '11px', color: '#f59e0b', background: 'rgba(245,158,11,0.15)', padding: '2px 10px', borderRadius: '12px' }}>AIO</span>
+                    </div>
                   </div>
-                  <p style={styles.guideSectionDesc}>{rec.description}</p>
-                  <div style={styles.actionList}>
-                    {rec.actionItems.map((action, actionIdx) => (
-                      <div key={actionIdx} style={styles.actionItem}>
-                        <span style={styles.actionCheck}>□</span>
-                        <span style={styles.actionText}>{action}</span>
+                  <p style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '20px' }}>
+                    Real data from backend analysis - optimize for AI-powered search engines
+                  </p>
+                  {renderAdvancedSEOTabs()}
+                </div>
+
+                {loadingAIReport ? (
+                  <div style={styles.loadingCard}>
+                    <div style={styles.spinnerSmall}></div>
+                    <p style={styles.loadingCardText}>Loading AI guide report...</p>
+                  </div>
+                ) : aiGuideReport && !guideData ? (
+                  <div style={styles.guideCard} className="card-hover">
+                    <div style={styles.guideHeader}>
+                      <div>
+                        <span style={styles.guideIcon}>🤖</span>
+                        <span style={styles.guideTitle}>AI-Powered SEO Guide Report</span>
+                      </div>
+                      <div style={styles.guideMeta}>
+                        <span style={styles.guideBadge}>Generated by AI</span>
+                        <span style={styles.guideBadge}>Effort: {aiGuideReport.effortLevel}</span>
+                        <span style={styles.guideBadge}>Timeline: {aiGuideReport.estimatedTimeline}</span>
+                      </div>
+                    </div>
+                    
+                    <p style={styles.guideDescription}>
+                      Based on your website analysis, here's a personalized guide to improve your SEO ranking.
+                    </p>
+                    
+                    {aiGuideReport.recommendations.map((rec, idx) => (
+                      <div key={idx} style={styles.guideSection}>
+                        <div style={styles.guideSectionHeader}>
+                          <span style={getPriorityStyle(rec.priority)}>{rec.priority} Priority</span>
+                          <h4 style={styles.guideSectionTitle}>{rec.title}</h4>
+                        </div>
+                        <p style={styles.guideSectionDesc}>{rec.description}</p>
+                        <div style={styles.actionList}>
+                          {rec.actionItems.map((action, actionIdx) => (
+                            <div key={actionIdx} style={styles.actionItem}>
+                              <span style={styles.actionCheck}>□</span>
+                              <span style={styles.actionText}>{action}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     ))}
                   </div>
-                </div>
-              ))}
-            </div>
-          ) : null}
+                ) : null}
 
-          {selectedScan?.recommendations && selectedScan.recommendations.length > 0 && (
-            <div style={styles.recommendationsCard} className="card-hover">
-              <h3 style={styles.chartTitle}>💡 Quick Recommendations (From Scan)</h3>
-              <div style={styles.recommendationsGrid}>
-                {selectedScan.recommendations.slice(0, 6).map((rec, idx) => (
-                  <div key={idx} style={styles.recommendationItem}>
-                    <span style={styles.recIcon}>→</span>
-                    <span style={styles.recText}>{rec}</span>
+                {selectedScan?.recommendations && selectedScan.recommendations.length > 0 && (
+                  <div style={styles.recommendationsCard} className="card-hover">
+                    <h3 style={styles.chartTitle}>💡 Quick Recommendations (From Scan)</h3>
+                    <div style={styles.recommendationsGrid}>
+                      {selectedScan.recommendations.slice(0, 6).map((rec, idx) => (
+                        <div key={idx} style={styles.recommendationItem}>
+                          <span style={styles.recIcon}>→</span>
+                          <span style={styles.recText}>{rec}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                )}
 
-          {selectedScan && selectedScan.fixedIssues && selectedScan.fixedIssues.length > 0 && (
-            <div style={styles.detailCard} className="card-hover">
-              <div style={styles.detailHeader}>
-                <span style={styles.detailIcon}>✅</span>
-                <h3 style={styles.detailTitle}>Fixed Issues ({selectedScan.fixedIssues.length})</h3>
-              </div>
-              <div style={styles.fixedGrid}>
-                {selectedScan.fixedIssues.map((issue, idx) => (
-                  <div key={idx} style={styles.fixedItem}>
-                    <span style={styles.checkMark}>✓</span>
-                    <span style={styles.fixedText}>{issue}</span>
+                {selectedScan && selectedScan.fixedIssues && selectedScan.fixedIssues.length > 0 && (
+                  <div style={styles.detailCard} className="card-hover">
+                    <div style={styles.detailHeader}>
+                      <span style={styles.detailIcon}>✅</span>
+                      <h3 style={styles.detailTitle}>Fixed Issues ({selectedScan.fixedIssues.length})</h3>
+                    </div>
+                    <div style={styles.fixedGrid}>
+                      {selectedScan.fixedIssues.map((issue, idx) => (
+                        <div key={idx} style={styles.fixedItem}>
+                          <span style={styles.checkMark}>✓</span>
+                          <span style={styles.fixedText}>{issue}</span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                )}
 
-          {selectedScan && selectedScan.issues && selectedScan.issues.length > 0 && (
-            <div style={styles.detailCard} className="card-hover">
-              <div style={styles.detailHeader}>
-                <span style={styles.detailIcon}>⚠️</span>
-                <h3 style={styles.detailTitle}>Pending Issues ({selectedScan.issues.length})</h3>
-              </div>
-              <div style={styles.fixedGrid}>
-                {selectedScan.issues.slice(0, 10).map((issue, idx) => (
-                  <div key={idx} style={styles.issueItem}>
-                    <div style={styles.redDot}></div>
-                    <span style={styles.issueText}>{issue}</span>
+                {selectedScan && selectedScan.issues && selectedScan.issues.length > 0 && (
+                  <div style={styles.detailCard} className="card-hover">
+                    <div style={styles.detailHeader}>
+                      <span style={styles.detailIcon}>⚠️</span>
+                      <h3 style={styles.detailTitle}>Pending Issues ({selectedScan.issues.length})</h3>
+                    </div>
+                    <div style={styles.fixedGrid}>
+                      {selectedScan.issues.slice(0, 10).map((issue, idx) => (
+                        <div key={idx} style={styles.issueItem}>
+                          <div style={styles.redDot}></div>
+                          <span style={styles.issueText}>{issue}</span>
+                        </div>
+                      ))}
+                      {selectedScan.issues.length > 10 && (
+                        <p style={styles.moreText}>+{selectedScan.issues.length - 10} more issues</p>
+                      )}
+                    </div>
                   </div>
-                ))}
-                {selectedScan.issues.length > 10 && (
-                  <p style={styles.moreText}>+{selectedScan.issues.length - 10} more issues</p>
                 )}
               </div>
             </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // ========== MAIN RENDER ==========
+  // Show AI Manual Guide if guide data exists
+  if (guideData || aiGuideReport) {
+    return (
+      <div style={styles.container}>
+        {renderTrialBanner()}
+        {renderAIManualGuide()}
+      </div>
+    );
+  }
+
+  // Otherwise show normal dashboard
+  return renderDashboard();
 };
 
 const styles: { [key: string]: React.CSSProperties } = {
@@ -1294,6 +1829,18 @@ const styles: { [key: string]: React.CSSProperties } = {
     textDecoration: 'none',
     borderRadius: '8px',
     fontWeight: '500'
+  },
+  trialGrid: {
+    display: 'grid',
+    gridTemplateColumns: '300px 1fr',
+    gap: '24px',
+    marginBottom: '24px'
+  },
+  trialWidget: {},
+  mainContent: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '24px'
   },
   heroCard: {
     backgroundColor: '#111111',
@@ -1666,6 +2213,80 @@ const styles: { [key: string]: React.CSSProperties } = {
     fontSize: '11px',
     fontStyle: 'italic',
     gridColumn: 'span 2'
+  },
+  // AI Manual Guide Styles
+  guideContainer: {
+    padding: '20px',
+    maxWidth: '900px',
+    margin: '0 auto'
+  },
+  guideHeaderSection: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: '20px',
+    marginBottom: '25px',
+    paddingBottom: '20px',
+    borderBottom: '2px solid rgba(30,144,255,0.2)'
+  },
+  guideItem: {
+    background: 'rgba(255,255,255,0.05)',
+    padding: '20px',
+    marginBottom: '20px',
+    borderRadius: '12px',
+    border: '1px solid rgba(255,255,255,0.08)'
+  },
+  guideItemHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '10px',
+    marginBottom: '12px'
+  },
+  priorityBadge: {
+    padding: '4px 14px',
+    borderRadius: '20px',
+    fontSize: '12px',
+    fontWeight: '600',
+    color: 'white'
+  },
+  actionItemsContainer: {
+    marginTop: '12px',
+    padding: '12px 16px',
+    background: 'rgba(0,0,0,0.2)',
+    borderRadius: '8px'
+  },
+  guideActions: {
+    display: 'flex',
+    gap: '15px',
+    marginTop: '30px',
+    paddingTop: '20px',
+    borderTop: '1px solid rgba(255,255,255,0.1)',
+    flexWrap: 'wrap'
+  },
+  backButton: {
+    padding: '12px 28px',
+    background: 'transparent',
+    border: '2px solid #1e90ff',
+    borderRadius: '10px',
+    color: '#1e90ff',
+    cursor: 'pointer',
+    fontSize: '15px',
+    fontWeight: '500',
+    transition: 'all 0.2s ease'
+  },
+  dashboardButton: {
+    padding: '12px 28px',
+    background: 'linear-gradient(135deg, #1e90ff, #3b82f6)',
+    border: 'none',
+    borderRadius: '10px',
+    color: 'white',
+    cursor: 'pointer',
+    fontSize: '15px',
+    fontWeight: '500',
+    transition: 'all 0.2s ease'
   }
 };
 

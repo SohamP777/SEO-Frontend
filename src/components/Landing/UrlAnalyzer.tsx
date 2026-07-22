@@ -69,13 +69,21 @@ interface FixRequest {
   fixType?: 'auto_fix' | 'ai_guide';
 }
 
+// ✅ FIX: Define ImportMetaEnv and ImportMeta
+interface ImportMetaEnv {
+  readonly VITE_BACKEND_URL: string;
+  // Add other env variables here
+}
+
+// ✅ FIX: Use declare global for ImportMeta
 declare global {
-  interface Window {
-    Razorpay: any;
+  interface ImportMeta {
+    readonly env: ImportMetaEnv;
   }
 }
 
-const BACKEND_URL = 'https://ai-seo-backend-f57j.onrender.com';
+// ✅ FIX: Now this will work
+const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'https://ai-seo-backend-slap.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
@@ -92,6 +100,10 @@ const UrlAnalyzer: React.FC = () => {
   const [showCredentialModal, setShowCredentialModal] = useState<boolean>(false);
   const [pendingScanId, setPendingScanId] = useState<string | null>(null);
   const [hasActiveSubscription, setHasActiveSubscription] = useState<boolean>(false);
+  const [trialData, setTrialData] = useState<any>(null);
+  const [, setIsAuthenticated] = useState<boolean>(false);
+  const [showLoginPrompt, setShowLoginPrompt] = useState<boolean>(false);
+  const [pendingFixAction, setPendingFixAction] = useState<{ type: string; fixType?: 'auto_fix' | 'ai_guide' } | null>(null);
   
   const [aiAnalysis, setAIAnalysis] = useState<AIAnalysisData | null>(null);
   const [activeTab, setActiveTab] = useState<'seo' | 'aeo' | 'geo' | 'aio'>('seo');
@@ -101,6 +113,7 @@ const UrlAnalyzer: React.FC = () => {
   const [selectedFixType, setSelectedFixType] = useState<'auto_fix' | 'ai_guide'>('auto_fix');
   const [showFixTypeSelector, setShowFixTypeSelector] = useState<boolean>(false);
   
+  // ===== CREDENTIALS STATE =====
   const [credentials, setCredentials] = useState({
     wordpress: {
       siteUrl: '',
@@ -114,10 +127,11 @@ const UrlAnalyzer: React.FC = () => {
       accessToken: ''
     },
     custom: {
-      siteUrl: '',
+      host: '',
       username: '',
       password: '',
-      apiKey: ''
+      port: '21',
+      rootPath: '/public_html'
     }
   });
   
@@ -134,16 +148,23 @@ const UrlAnalyzer: React.FC = () => {
     { text: "✅ Applying final optimizations...", progress: 100, time: 8000 }
   ];
 
-  // ========== CHECK SUBSCRIPTION STATUS ==========
-  const checkSubscriptionStatus = async (): Promise<boolean> => {
+  // ========== CHECK AUTHENTICATION ==========
+  const checkAuthentication = () => {
+    const token = localStorage.getItem('token');
+    setIsAuthenticated(!!token);
+    return !!token;
+  };
+
+  // ========== CHECK SUBSCRIPTION & TRIAL STATUS ==========
+  const checkSubscriptionStatus = async (): Promise<{ hasSubscription: boolean; trialData?: any }> => {
     try {
       const token = localStorage.getItem('token');
       if (!token) {
         setHasActiveSubscription(false);
-        return false;
+        return { hasSubscription: false };
       }
 
-      const response = await fetch(`${BACKEND_URL}/api/payment/check-subscription`, {
+      const response = await fetch(`${BACKEND_URL}/api/payment/subscription/status`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
@@ -151,24 +172,309 @@ const UrlAnalyzer: React.FC = () => {
 
       if (!response.ok) {
         setHasActiveSubscription(false);
-        return false;
+        return { hasSubscription: false };
       }
 
       const data = await response.json();
       const hasSubscription = data.has_active_subscription === true;
       setHasActiveSubscription(hasSubscription);
-      return hasSubscription;
+      
+      return { 
+        hasSubscription, 
+        trialData: data.free_trial || null 
+      };
       
     } catch (error) {
       console.error('Error checking subscription:', error);
       setHasActiveSubscription(false);
+      return { hasSubscription: false };
+    }
+  };
+
+  // ========== CHECK SUBSCRIPTION & TRIAL STATUS HELPER ==========
+  const checkSubscriptionAndTrialStatus = async () => {
+    const result = await checkSubscriptionStatus();
+    if (result.trialData) {
+      setTrialData(result.trialData);
+    }
+    return result;
+  };
+
+  // ========== START FREE TRIAL (UPDATED) ==========
+  const startFreeTrial = async (): Promise<boolean> => {
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        setShowLoginPrompt(true);
+        return false;
+      }
+
+      console.log('🔄 Starting free trial...');
+      
+      const response = await fetch(`${BACKEND_URL}/api/payment/start-free-trial`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+
+      console.log('📥 Free trial response status:', response.status);
+
+      // Get raw response
+      const rawText = await response.text();
+      console.log('📥 Raw free trial response:', rawText);
+
+      // Parse JSON safely
+      let data;
+      try {
+        const cleanText = rawText.replace(/^\uFEFF/, '').trim();
+        data = JSON.parse(cleanText);
+      } catch (parseError) {
+        console.error('❌ Failed to parse free trial response:', rawText);
+        setError('Invalid response from server. Please try again.');
+        return false;
+      }
+
+      console.log('📦 Free trial response data:', data);
+
+      // ✅ Check if response indicates success
+      if (data.success === true) {
+        setHasActiveSubscription(true);
+        if (data.trialData) {
+          setTrialData(data.trialData);
+        }
+        setError(null);
+        console.log('✅ Free trial started successfully!');
+        return true;
+      } else {
+        // ✅ Show specific error message from backend
+        const errorMsg = data.message || data.error || 'Failed to start free trial. Please try again.';
+        setError(errorMsg);
+        console.error('❌ Free trial failed:', errorMsg);
+        return false;
+      }
+      
+    } catch (error) {
+      console.error('❌ Error starting free trial:', error);
+      setError(error instanceof Error ? error.message : 'Failed to start free trial. Please try again.');
       return false;
     }
   };
 
+  // ========== SAFE JSON PARSING HELPER ==========
+  const safeParseJSON = async (response: Response) => {
+    const rawText = await response.text();
+    const cleanText = rawText.replace(/^\uFEFF/, '').trim();
+    if (!cleanText) {
+      throw new Error('Empty response received from server');
+    }
+    try {
+      return JSON.parse(cleanText);
+    } catch (error) {
+      console.error('Failed to parse JSON. Raw response:', rawText);
+      throw new Error('Invalid JSON response from server');
+    }
+  };
+
+  // ========== RENDER FREE TRIAL BANNER ==========
+  const renderTrialBanner = () => {
+    if (!trialData) return null;
+    
+    if (hasActiveSubscription) {
+      return (
+        <div style={{
+          background: 'rgba(16,185,129,0.15)',
+          border: '1px solid #10b981',
+          borderRadius: '12px',
+          padding: '12px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}>
+          <span style={{ color: '#10b981', fontSize: '14px' }}>
+            ✅ <strong>Premium Active</strong> - Your subscription is active!
+          </span>
+          <span style={{ color: '#94a3b8', fontSize: '12px' }}>
+            {trialData.plan?.toUpperCase() || 'Professional'}
+          </span>
+        </div>
+      );
+    }
+
+    if (trialData.is_expired || trialData.free_trial_used) {
+      return (
+        <div style={{
+          background: 'rgba(239,68,68,0.15)',
+          border: '1px solid #ef4444',
+          borderRadius: '12px',
+          padding: '12px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}>
+          <span style={{ color: '#ef4444', fontSize: '14px' }}>
+            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended.'}
+          </span>
+          <a 
+            href="/pricing" 
+            style={{
+              background: '#ef4444',
+              color: 'white',
+              padding: '6px 16px',
+              borderRadius: '8px',
+              textDecoration: 'none',
+              fontSize: '14px',
+              fontWeight: '500'
+            }}
+          >
+            Subscribe Now
+          </a>
+        </div>
+      );
+    }
+
+    if (trialData.days_remaining > 0) {
+      const isUrgent = trialData.days_remaining <= 3;
+      const bgColor = isUrgent ? 'rgba(245,158,11,0.15)' : 'rgba(30,144,255,0.15)';
+      const borderColor = isUrgent ? '#f59e0b' : '#1e90ff';
+      const textColor = isUrgent ? '#f59e0b' : '#1e90ff';
+      const buttonBg = isUrgent ? '#f59e0b' : '#1e90ff';
+
+      return (
+        <div style={{
+          background: bgColor,
+          border: `1px solid ${borderColor}`,
+          borderRadius: '12px',
+          padding: '12px 20px',
+          marginBottom: '20px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '10px'
+        }}>
+          <span style={{ color: textColor, fontSize: '14px' }}>
+            {isUrgent ? '⏰' : '🎉'} <strong>Free Trial</strong> - {isUrgent 
+              ? `Only ${trialData.days_remaining} day${trialData.days_remaining > 1 ? 's' : ''} left!` 
+              : `${trialData.days_remaining} days remaining`}
+          </span>
+          <a 
+            href="/pricing" 
+            style={{
+              background: buttonBg,
+              color: 'white',
+              padding: '6px 16px',
+              borderRadius: '8px',
+              textDecoration: 'none',
+              fontSize: '14px',
+              fontWeight: '500'
+            }}
+          >
+            {isUrgent ? 'Subscribe Now' : 'Upgrade'}
+          </a>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
+  // ========== RENDER LOGIN PROMPT MODAL ==========
+  const LoginPromptModal = () => (
+    <div style={{
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      background: 'rgba(0,0,0,0.8)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 1001,
+      backdropFilter: 'blur(5px)'
+    }}>
+      <div style={{
+        background: 'linear-gradient(135deg, #1a1a2e, #16213e)',
+        borderRadius: '20px',
+        padding: '40px',
+        maxWidth: '450px',
+        width: '90%',
+        border: '1px solid rgba(30,144,255,0.3)',
+        textAlign: 'center'
+      }}>
+        <div style={{ fontSize: '48px', marginBottom: '15px' }}>🔐</div>
+        <h3 style={{ color: '#1e90ff', marginBottom: '10px' }}>Login Required</h3>
+        <p style={{ color: '#94a3b8', marginBottom: '20px', fontSize: '14px' }}>
+          Please login or sign up to start your 7-day free trial and fix your SEO issues.
+        </p>
+        <div style={{ display: 'flex', gap: '12px', flexDirection: 'column' }}>
+          <button
+            onClick={() => {
+              setShowLoginPrompt(false);
+              sessionStorage.setItem('pendingAnalysis', JSON.stringify({
+                result: analysisResult,
+                aiAnalysis: aiAnalysis,
+                url: url,
+                scanId: analysisResult?.scanId,
+                optimizationType: selectedOptimizationType,
+                fixType: pendingFixAction?.fixType || 'auto_fix',
+                timestamp: Date.now()
+              }));
+              navigate('/login', { 
+                state: { 
+                  from: 'analyzer',
+                  scanId: analysisResult?.scanId,
+                  url: url,
+                  returnTo: '/analyzer'
+                } 
+              });
+            }}
+            style={{
+              width: '100%',
+              padding: '14px',
+              background: 'linear-gradient(135deg, #1e90ff, #3b82f6)',
+              border: 'none',
+              borderRadius: '10px',
+              color: 'white',
+              fontWeight: 'bold',
+              fontSize: '16px',
+              cursor: 'pointer'
+            }}
+          >
+            Login / Sign Up
+          </button>
+          <button
+            onClick={() => setShowLoginPrompt(false)}
+            style={{
+              width: '100%',
+              padding: '14px',
+              background: 'transparent',
+              border: '1px solid rgba(255,255,255,0.2)',
+              borderRadius: '10px',
+              color: '#94a3b8',
+              cursor: 'pointer',
+              fontSize: '14px'
+            }}
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   // ✅ Restore analysis from sessionStorage on component mount
   useEffect(() => {
-    checkSubscriptionStatus();
+    checkAuthentication();
+    checkSubscriptionAndTrialStatus();
 
     const pending = sessionStorage.getItem('pendingAnalysis');
     if (pending && !analysisResult && !isAnalyzing) {
@@ -240,6 +546,26 @@ const UrlAnalyzer: React.FC = () => {
       navigate(location.pathname, { replace: true });
     }
   }, [location]);
+
+  // Check trial status on mount and every hour
+  useEffect(() => {
+    const checkTrial = async () => {
+      const token = localStorage.getItem('token');
+      if (token) {
+        setIsAuthenticated(true);
+        const result = await checkSubscriptionStatus();
+        if (result.trialData) {
+          setTrialData(result.trialData);
+        }
+      } else {
+        setIsAuthenticated(false);
+      }
+    };
+    
+    checkTrial();
+    const interval = setInterval(checkTrial, 3600000);
+    return () => clearInterval(interval);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -331,8 +657,14 @@ const UrlAnalyzer: React.FC = () => {
         throw new Error(`Server error: ${response.status}`);
       }
 
-      const data = await response.json();
+      const data = await safeParseJSON(response);
       console.log('📦 Full API response:', JSON.stringify(data, null, 2));
+
+      if (data.data?.status === 'completed' || data.status === 'completed') {
+        console.log('✅ Analysis already completed in response');
+        processRealAnalysisData(data, formattedUrl);
+        return;
+      }
 
       let automationId: string | null = null;
       
@@ -342,10 +674,13 @@ const UrlAnalyzer: React.FC = () => {
         automationId = data.automationId;
       } else if (data.id) {
         automationId = data.id;
+      } else if (data.data?.id) {
+        automationId = data.data.id;
       }
 
       if (!automationId) {
-        if (data.data?.fixes_applied || data.fixes_applied) {
+        if (data.data?.fixes_applied || data.fixes_applied || data.data?.issues || data.issues) {
+          console.log('✅ Processing analysis data directly');
           processRealAnalysisData(data, formattedUrl);
           return;
         }
@@ -364,9 +699,21 @@ const UrlAnalyzer: React.FC = () => {
 
   // ========== PROCESS REAL BACKEND DATA ==========
   const processRealAnalysisData = (data: any, analyzedUrl: string) => {
+    console.log('🔄 Processing analysis data:', data);
+    
     const result = data.data || data;
     
-    let items = result.fixes_applied || result.fixes || result.issues || [];
+    let items = result.fixes_applied || result.fixes || result.issues || result.issues_found || [];
+    
+    if (!Array.isArray(items)) {
+      if (typeof items === 'string') {
+        items = items.split(',').map((s: string) => s.trim());
+      } else if (items && typeof items === 'object') {
+        items = Object.values(items).filter((v: any) => typeof v === 'string');
+      } else {
+        items = [];
+      }
+    }
     
     if (Array.isArray(items)) {
       items = items.filter((item: string) => {
@@ -383,10 +730,10 @@ const UrlAnalyzer: React.FC = () => {
     
     for (const item of items) {
       const trimmedItem = item.trim();
-      if (trimmedItem.startsWith('⚠️') || trimmedItem.startsWith('❌')) {
+      if (trimmedItem.startsWith('⚠️') || trimmedItem.startsWith('❌') || trimmedItem.startsWith('🔴')) {
         actualIssues.push(trimmedItem);
       } else {
-        if (!trimmedItem.startsWith('✅')) {
+        if (!trimmedItem.startsWith('✅') && !trimmedItem.startsWith('🟢')) {
           goodFindings.push(`✅ ${trimmedItem}`);
         } else {
           goodFindings.push(trimmedItem);
@@ -411,19 +758,21 @@ const UrlAnalyzer: React.FC = () => {
       }
     }
     
+    const scanId = result.scanId || result.automationId || result.id || `scan_${Date.now()}`;
+    
     const analysis: AnalysisResult = {
       url: analyzedUrl,
       domain: domain,
       issues: actualIssues,
       goodFindings: goodFindings,
-      recommendations: [],
+      recommendations: result.recommendations || [],
       issueCount: actualIssues.length,
-      scanId: result.scanId || result.automationId || `scan_${Date.now()}`,
+      scanId: scanId,
       platform: platform,
       needsCredentials: platform !== 'custom',
       status: 'completed',
       analysisCompleted: true,
-      initialScore: result.initialScore || result.score || 50
+      initialScore: result.initialScore || result.score || result.seo_score || 50
     };
     
     setAnalysisResult(analysis);
@@ -472,47 +821,97 @@ const UrlAnalyzer: React.FC = () => {
       result: analysis,
       aiAnalysis: parsedAIAnalysis,
       url: analyzedUrl,
-      scanId: analysis.scanId,
+      scanId: scanId,
       timestamp: Date.now()
     }));
   };
 
+  // ========== START POLLING FOR ANALYSIS RESULTS ==========
   const startPollingForAnalysisResults = (id: string, analyzedUrl: string) => {
     if (pollingRef) clearInterval(pollingRef);
     
+    let pollCount = 0;
+    const maxPolls = 60;
+    
     const poll = async () => {
+      pollCount++;
+      
       try {
+        console.log(`🔍 Polling analysis result (attempt ${pollCount}) for ID: ${id}`);
+        
         const response = await fetch(`${BACKEND_URL}/api/seo/result/${id}`, {
           method: 'GET',
           headers: {
             'Content-Type': 'application/json',
+            'Accept': 'application/json'
           }
         });
 
+        console.log('📥 Response status:', response.status);
+
         if (response.status === 404) {
+          console.log('⏳ Analysis not found yet, waiting...');
           return;
         }
 
         if (!response.ok) {
-          throw new Error(`Failed to fetch results: ${response.status}`);
+          const errorText = await response.text();
+          console.error('❌ Response error:', response.status, errorText);
+          throw new Error(`Server error: ${response.status} - ${errorText}`);
         }
 
-        const data = await response.json();
-        const result = data.data || data;
+        const data = await safeParseJSON(response);
+        console.log('📦 Parsed response:', JSON.stringify(data, null, 2));
         
-        if (result.status === 'completed') {
+        const result = data.data || data;
+        const status = result.status || data.status || result.state || '';
+        
+        const isCompleted = status === 'completed' || status === 'done' || status === 'finished' || status === 'success';
+        const isFailed = status === 'failed' || status === 'error';
+        
+        if (isCompleted) {
+          console.log('✅ Analysis completed! Processing results...');
           processRealAnalysisData(data, analyzedUrl);
           if (pollingRef) clearInterval(pollingRef);
-          
-        } else if (result.status === 'failed') {
-          throw new Error(result.error || 'Analysis failed');
+          setIsAnalyzing(false);
+          return;
         }
         
+        if (isFailed) {
+          console.error('❌ Analysis failed:', result.error || result.message);
+          throw new Error(result.error || result.message || 'Analysis failed');
+        }
+        
+        const hasData = result.fixes_applied || result.issues || result.fixes || result.issues_found || result.data;
+        if (hasData) {
+          console.log('✅ Analysis data found, processing even without explicit completion status');
+          processRealAnalysisData(data, analyzedUrl);
+          if (pollingRef) clearInterval(pollingRef);
+          setIsAnalyzing(false);
+          return;
+        }
+        
+        if (pollCount >= maxPolls) {
+          console.log('⚠️ Max polling attempts reached, checking for any available data...');
+          if (result && Object.keys(result).length > 0) {
+            processRealAnalysisData(data, analyzedUrl);
+          } else {
+            throw new Error('Analysis timed out. Please try again.');
+          }
+          if (pollingRef) clearInterval(pollingRef);
+          setIsAnalyzing(false);
+          return;
+        }
+        
+        console.log(`⏳ Analysis still in progress (attempt ${pollCount}/${maxPolls})...`);
+        
       } catch (error) {
-        console.error('Polling error:', error);
-        setError(error instanceof Error ? error.message : 'Failed to get analysis results');
-        setIsAnalyzing(false);
-        if (pollingRef) clearInterval(pollingRef);
+        console.error('❌ Polling error:', error);
+        if (pollCount >= maxPolls) {
+          setError(error instanceof Error ? error.message : 'Failed to get analysis results');
+          setIsAnalyzing(false);
+          if (pollingRef) clearInterval(pollingRef);
+        }
       }
     };
 
@@ -532,101 +931,120 @@ const UrlAnalyzer: React.FC = () => {
     setIsFixingInProgress(true);
     
     const fixTypeToUse = fixType || selectedFixType;
+    setPendingFixAction({ type: optimizationType, fixType: fixTypeToUse });
     
     try {
       const token = getAuthToken();
       if (!token) {
-        sessionStorage.setItem('pendingAnalysis', JSON.stringify({
-          result: analysisResult,
-          aiAnalysis: aiAnalysis,
-          url: url,
-          scanId: analysisResult.scanId,
-          optimizationType: optimizationType,
-          fixType: fixTypeToUse,
-          timestamp: Date.now()
-        }));
-        
-        navigate('/', { 
-          state: { 
-            scrollToPricing: true,
-            from: 'analyzer',
-            scanId: analysisResult.scanId,
-            url: url,
-            platform: analysisResult.platform,
-            issueCount: analysisResult.issueCount,
-            optimizationType: optimizationType,
-            fixType: fixTypeToUse
-          }
-        });
+        setShowLoginPrompt(true);
+        setIsFixingInProgress(false);
+        return;
+      }
+
+      setIsAuthenticated(true);
+
+      // ✅ Check subscription/trial status
+      console.log('🔍 Checking subscription/trial status...');
+      const status = await checkSubscriptionStatus();
+      console.log('📊 Subscription status:', status);
+      
+      // ✅ If no active subscription and no active trial, start free trial
+      if (!status.hasSubscription && (!status.trialData || status.trialData.is_expired || status.trialData.free_trial_used)) {
+        console.log('🔄 No active subscription/trial, starting free trial...');
+        const trialStarted = await startFreeTrial();
+        if (!trialStarted) {
+          setIsFixingInProgress(false);
+          // Error is already set by startFreeTrial
+          return;
+        }
+      }
+      
+      // ✅ Check again after trial start
+      const updatedStatus = await checkSubscriptionStatus();
+      if (!updatedStatus.hasSubscription && (!updatedStatus.trialData || updatedStatus.trialData.is_expired || updatedStatus.trialData.free_trial_used)) {
+        setError('Trial expired. Please subscribe to continue.');
+        setIsFixingInProgress(false);
+        navigate('/pricing');
         return;
       }
       
-      const hasSubscription = await checkSubscriptionStatus();
-      
-      if (!hasSubscription) {
-        sessionStorage.setItem('pendingAnalysis', JSON.stringify({
-          result: analysisResult,
-          aiAnalysis: aiAnalysis,
-          url: url,
-          scanId: analysisResult.scanId,
-          optimizationType: optimizationType,
-          fixType: fixTypeToUse,
-          timestamp: Date.now()
-        }));
-        
-        navigate('/', { 
-          state: { 
-            scrollToPricing: true,
-            from: 'analyzer',
-            scanId: analysisResult.scanId,
-            url: url,
-            platform: analysisResult.platform,
-            issueCount: analysisResult.issueCount,
-            optimizationType: optimizationType,
-            fixType: fixTypeToUse
-          }
-        });
-        return;
+      // ✅ Set active subscription for UI
+      setHasActiveSubscription(true);
+      if (updatedStatus.trialData) {
+        setTrialData(updatedStatus.trialData);
       }
       
+      // ✅ Show fix type selector
       setShowFixTypeSelector(true);
       
       if (fixTypeToUse === 'ai_guide') {
-        await startRealFixProcess(analysisResult.scanId, optimizationType, 'ai_guide');
+        await generateAIManualGuide(analysisResult.scanId, optimizationType);
         return;
       }
       
+      // ✅ For auto-fix, show credential modal
       setShowCredentialModal(true);
       
     } catch (error) {
-      console.error('Error checking subscription:', error);
-      sessionStorage.setItem('pendingAnalysis', JSON.stringify({
-        result: analysisResult,
-        aiAnalysis: aiAnalysis,
-        url: url,
-        scanId: analysisResult.scanId,
-        optimizationType: optimizationType,
-        fixType: fixTypeToUse,
-        timestamp: Date.now()
-      }));
-      
-      navigate('/', { 
-        state: { 
-          scrollToPricing: true,
-          from: 'analyzer',
-          scanId: analysisResult.scanId,
-          url: url,
-          platform: analysisResult.platform,
-          issueCount: analysisResult.issueCount,
-          optimizationType: optimizationType,
-          fixType: fixTypeToUse
-        }
-      });
+      console.error('❌ Error in fix request:', error);
+      setError(error instanceof Error ? error.message : 'Failed to process fix request');
     } finally {
       setIsFixingInProgress(false);
     }
   };
 
+  // ========== GENERATE AI MANUAL GUIDE ==========
+  const generateAIManualGuide = async (scanId: string, optimizationType: string) => {
+    try {
+      const token = getAuthToken();
+      if (!token) {
+        setShowLoginPrompt(true);
+        return;
+      }
+
+      setIsFixing(true);
+      startFixingProgress();
+
+      const response = await fetch(`${BACKEND_URL}/api/seo/generate-guide`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          scanId: scanId,
+          optimizationType: optimizationType,
+          url: analysisResult?.url
+        })
+      });
+
+      if (!response.ok) {
+        throw new Error('Failed to generate AI guide');
+      }
+
+      const data = await safeParseJSON(response);
+      console.log('📦 AI Guide generated:', data);
+
+      navigate('/dashboard', { 
+        state: { 
+          guideGenerated: true,
+          guideData: data.guideData || data,
+          scanId: scanId,
+          url: analysisResult?.url
+        } 
+      });
+
+      setIsFixing(false);
+      setShowFixTypeSelector(false);
+
+    } catch (error) {
+      console.error('Error generating AI guide:', error);
+      setError(error instanceof Error ? error.message : 'Failed to generate AI manual guide');
+      setIsFixing(false);
+    }
+  };
+
+  // ========== START FIX WITH CREDENTIALS ==========
   const startFixWithCredentials = async () => {
     setShowCredentialModal(false);
     
@@ -638,7 +1056,7 @@ const UrlAnalyzer: React.FC = () => {
     }
     
     if (selectedFixType === 'ai_guide') {
-      await startRealFixProcess(scanIdToUse, selectedOptimizationType, 'ai_guide');
+      await generateAIManualGuide(scanIdToUse, selectedOptimizationType);
       return;
     }
     
@@ -655,8 +1073,8 @@ const UrlAnalyzer: React.FC = () => {
         return;
       }
     } else if (analysisResult?.platform === 'custom') {
-      if (!credentials.custom.siteUrl || !credentials.custom.username || !credentials.custom.password) {
-        setError('Please enter all website credentials');
+      if (!credentials.custom.host || !credentials.custom.username || !credentials.custom.password) {
+        setError('Please enter all FTP/SFTP credentials (Host, Username, Password)');
         setShowCredentialModal(true);
         return;
       }
@@ -704,10 +1122,11 @@ const UrlAnalyzer: React.FC = () => {
           };
         } else if (analysisResult.platform === 'custom') {
           requestBody.credentials = {
-            siteUrl: credentials.custom.siteUrl,
+            host: credentials.custom.host,
             username: credentials.custom.username,
             password: credentials.custom.password,
-            apiKey: credentials.custom.apiKey
+            port: credentials.custom.port || '21',
+            rootPath: credentials.custom.rootPath || '/public_html'
           };
         }
       }
@@ -729,13 +1148,19 @@ const UrlAnalyzer: React.FC = () => {
         throw new Error(`Server error: ${response.status}`);
       }
 
-      const data = await response.json();
+      const data = await safeParseJSON(response);
       console.log('📦 Fix response:', data);
       
-      const automationId = data.data?.automationId || data.automationId;
+      if (data.data?.status === 'completed' || data.status === 'completed') {
+        console.log('✅ Fix already completed in response');
+        processFixResults(data);
+        return;
+      }
+      
+      const automationId = data.data?.automationId || data.automationId || data.data?.id || data.id;
       if (automationId) {
         startPollingForFixResults(automationId);
-      } else if (data.data?.fixes_applied || data.fixes_applied) {
+      } else if (data.data?.fixes_applied || data.fixes_applied || data.data?.fixes || data.fixes) {
         processFixResults(data);
       } else {
         throw new Error('No fix ID received from server');
@@ -750,9 +1175,11 @@ const UrlAnalyzer: React.FC = () => {
 
   // ========== PROCESS REAL FIX RESULTS ==========
   const processFixResults = (data: any) => {
+    console.log('🔄 Processing fix results:', data);
+    
     const result = data.data || data;
     
-    let fixesApplied = result.fixes_applied || result.fixes || [];
+    let fixesApplied = result.fixes_applied || result.fixes || result.applied_fixes || [];
     
     if (Array.isArray(fixesApplied)) {
       fixesApplied = fixesApplied.filter((f: string) => 
@@ -782,6 +1209,15 @@ const UrlAnalyzer: React.FC = () => {
       setAIAnalysis(updatedAIAnalysis);
     }
     
+    if (analysisResult) {
+      const updatedAnalysis = {
+        ...analysisResult,
+        initialScore: result.newScore || result.score || analysisResult.initialScore || 85,
+        issues: result.remaining_issues || result.remainingIssues || analysisResult.issues
+      };
+      setAnalysisResult(updatedAnalysis);
+    }
+    
     setAutomationResult({ 
       ...result, 
       fixesApplied, 
@@ -799,6 +1235,7 @@ const UrlAnalyzer: React.FC = () => {
     sessionStorage.removeItem('pendingAnalysis');
   };
 
+  // ========== RESET ANALYSIS ==========
   const resetAnalysis = () => {
     setAnalysisResult(null);
     setAIAnalysis(null);
@@ -818,11 +1255,19 @@ const UrlAnalyzer: React.FC = () => {
     console.log('🔄 Analysis reset, ready for new website');
   };
 
+  // ========== START POLLING FOR FIX RESULTS ==========
   const startPollingForFixResults = (id: string) => {
     if (pollingRef) clearInterval(pollingRef);
     
+    let pollCount = 0;
+    const maxPolls = 60;
+    
     const poll = async () => {
+      pollCount++;
+      
       try {
+        console.log(`🔍 Polling fix result (attempt ${pollCount}) for ID: ${id}`);
+        
         const token = getAuthToken();
         const headers: HeadersInit = {
           'Content-Type': 'application/json',
@@ -837,6 +1282,7 @@ const UrlAnalyzer: React.FC = () => {
         });
 
         if (response.status === 404) {
+          console.log('⏳ Fix result not found yet, waiting...');
           return;
         }
 
@@ -844,16 +1290,49 @@ const UrlAnalyzer: React.FC = () => {
           throw new Error(`Failed to fetch result: ${response.status}`);
         }
 
-        const data = await response.json();
-        const result = data.data || data;
+        const data = await safeParseJSON(response);
+        console.log('📦 Fix polling response:', JSON.stringify(data, null, 2));
         
-        if (result.status === 'completed') {
+        const result = data.data || data;
+        const status = result.status || result.state || '';
+        
+        const isCompleted = status === 'completed' || status === 'done' || status === 'finished' || status === 'success';
+        const isFailed = status === 'failed' || status === 'error';
+        
+        if (isCompleted) {
+          console.log('✅ Fix completed! Processing results...');
           processFixResults(data);
           if (pollingRef) clearInterval(pollingRef);
-          
-        } else if (result.status === 'failed') {
-          throw new Error(result.error || 'Fix process failed');
+          setIsFixing(false);
+          return;
         }
+        
+        if (isFailed) {
+          console.error('❌ Fix failed:', result.error || result.message);
+          throw new Error(result.error || result.message || 'Fix process failed');
+        }
+        
+        if (result.fixes_applied || result.fixes || result.applied_fixes) {
+          console.log('✅ Fix data found, processing even without explicit completion status');
+          processFixResults(data);
+          if (pollingRef) clearInterval(pollingRef);
+          setIsFixing(false);
+          return;
+        }
+        
+        if (pollCount >= maxPolls) {
+          console.log('⚠️ Max polling attempts reached for fix');
+          if (result.data || result) {
+            processFixResults(data);
+          } else {
+            throw new Error('Fix process timed out. Please try again.');
+          }
+          if (pollingRef) clearInterval(pollingRef);
+          setIsFixing(false);
+          return;
+        }
+        
+        console.log(`⏳ Fix still in progress (attempt ${pollCount}/${maxPolls})...`);
         
       } catch (error) {
         console.error('Polling error:', error);
@@ -1065,6 +1544,38 @@ const UrlAnalyzer: React.FC = () => {
       fontSize: '10px',
       color: '#f59e0b',
       marginTop: '4px'
+    },
+    // ===== CREDENTIAL INPUT STYLES =====
+    credentialInput: {
+      width: '100%',
+      padding: '12px',
+      marginBottom: '12px',
+      background: 'rgba(255,255,255,0.05)',
+      border: '1px solid rgba(255,255,255,0.1)',
+      borderRadius: '8px',
+      color: 'white',
+      fontSize: '14px',
+      outline: 'none',
+      transition: 'border-color 0.2s ease'
+    },
+    credentialInputFirst: {
+      width: '100%',
+      padding: '12px',
+      marginBottom: '12px',
+      marginTop: '15px',
+      background: 'rgba(255,255,255,0.05)',
+      border: '1px solid rgba(255,255,255,0.1)',
+      borderRadius: '8px',
+      color: 'white',
+      fontSize: '14px',
+      outline: 'none',
+      transition: 'border-color 0.2s ease'
+    },
+    credentialSecureNote: {
+      color: '#64748b',
+      fontSize: '12px',
+      marginTop: '10px',
+      textAlign: 'center'
     }
   };
 
@@ -1083,6 +1594,9 @@ const UrlAnalyzer: React.FC = () => {
         >
           <span style={styles.fixTypeLabel}>🔧 Auto-Fix</span>
           <span style={styles.fixTypeDesc}>Automatically fix issues with credentials</span>
+          <span style={{ fontSize: '10px', color: '#10b981', display: 'block', marginTop: '4px' }}>
+            {trialData?.days_remaining > 0 ? `✅ ${trialData.days_remaining} days left` : '✅ Active'}
+          </span>
         </div>
         <div 
           style={{
@@ -1093,11 +1607,228 @@ const UrlAnalyzer: React.FC = () => {
         >
           <span style={styles.fixTypeLabel}>📋 AI Manual Guide</span>
           <span style={styles.fixTypeDesc}>Get AI-powered implementation guide</span>
-          <span style={styles.paidBadge}>Available in Dashboard</span>
+          <span style={styles.paidBadge}>View in Dashboard</span>
         </div>
       </div>
     );
   };
+
+  // ===== CREDENTIAL INPUT COMPONENTS =====
+
+  // ===== CUSTOM WEBSITE CREDENTIALS (FTP/SFTP) =====
+  const renderCustomWebsiteCredentials = () => (
+    <>
+      <div style={{
+        background: 'rgba(30,144,255,0.08)',
+        border: '1px solid rgba(30,144,255,0.2)',
+        borderRadius: '10px',
+        padding: '12px 15px',
+        marginBottom: '15px',
+        marginTop: '10px'
+      }}>
+        <p style={{ color: '#94a3b8', fontSize: '12px', margin: 0 }}>
+          📌 <strong style={{ color: '#1e90ff' }}>Enter your FTP/SFTP credentials</strong>
+        </p>
+        <p style={{ color: '#64748b', fontSize: '11px', margin: '5px 0 0 0' }}>
+          Get these from your hosting provider (GoDaddy, Bluehost, HostGator, AWS, etc.)
+        </p>
+      </div>
+
+      <input
+        type="text"
+        placeholder="🌐 FTP/SFTP Host (e.g., ftp.yourdomain.com or IP address)"
+        value={credentials.custom.host}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          custom: { ...credentials.custom, host: e.target.value }
+        })}
+        style={{
+          width: '100%',
+          padding: '12px',
+          marginBottom: '12px',
+          background: 'rgba(255,255,255,0.05)',
+          border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: '8px',
+          color: 'white',
+          fontSize: '14px'
+        }}
+      />
+      
+      <input
+        type="text"
+        placeholder="👤 FTP/SFTP Username"
+        value={credentials.custom.username}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          custom: { ...credentials.custom, username: e.target.value }
+        })}
+        style={{
+          width: '100%',
+          padding: '12px',
+          marginBottom: '12px',
+          background: 'rgba(255,255,255,0.05)',
+          border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: '8px',
+          color: 'white',
+          fontSize: '14px'
+        }}
+      />
+      
+      <input
+        type="password"
+        placeholder="🔒 FTP/SFTP Password"
+        value={credentials.custom.password}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          custom: { ...credentials.custom, password: e.target.value }
+        })}
+        style={{
+          width: '100%',
+          padding: '12px',
+          marginBottom: '12px',
+          background: 'rgba(255,255,255,0.05)',
+          border: '1px solid rgba(255,255,255,0.1)',
+          borderRadius: '8px',
+          color: 'white',
+          fontSize: '14px'
+        }}
+      />
+      
+      <div style={{ display: 'flex', gap: '10px' }}>
+        <input
+          type="text"
+          placeholder="🔢 Port (FTP: 21, SFTP: 22)"
+          value={credentials.custom.port}
+          onChange={(e) => setCredentials({
+            ...credentials,
+            custom: { ...credentials.custom, port: e.target.value }
+          })}
+          style={{
+            flex: 1,
+            padding: '12px',
+            marginBottom: '12px',
+            background: 'rgba(255,255,255,0.05)',
+            border: '1px solid rgba(255,255,255,0.1)',
+            borderRadius: '8px',
+            color: 'white',
+            fontSize: '14px'
+          }}
+        />
+        
+        <input
+          type="text"
+          placeholder="📁 Root Path (e.g., /public_html)"
+          value={credentials.custom.rootPath}
+          onChange={(e) => setCredentials({
+            ...credentials,
+            custom: { ...credentials.custom, rootPath: e.target.value }
+          })}
+          style={{
+            flex: 2,
+            padding: '12px',
+            marginBottom: '12px',
+            background: 'rgba(255,255,255,0.05)',
+            border: '1px solid rgba(255,255,255,0.1)',
+            borderRadius: '8px',
+            color: 'white',
+            fontSize: '14px'
+          }}
+        />
+      </div>
+      
+      <p style={{ color: '#64748b', fontSize: '12px', marginTop: '10px', textAlign: 'center' }}>
+        🔒 Credentials are encrypted and stored securely. We only use them to fix your SEO issues.
+      </p>
+    </>
+  );
+
+  // ===== WORDPRESS CREDENTIALS =====
+  const renderWordPressCredentials = () => (
+    <>
+      <input
+        type="text"
+        placeholder="WordPress Site URL (e.g., https://yoursite.com)"
+        value={credentials.wordpress.siteUrl}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          wordpress: { ...credentials.wordpress, siteUrl: e.target.value }
+        })}
+        style={styles.credentialInputFirst}
+      />
+      <input
+        type="text"
+        placeholder="WordPress Username"
+        value={credentials.wordpress.username}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          wordpress: { ...credentials.wordpress, username: e.target.value }
+        })}
+        style={styles.credentialInput}
+      />
+      <input
+        type="password"
+        placeholder="WordPress Password"
+        value={credentials.wordpress.password}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          wordpress: { ...credentials.wordpress, password: e.target.value }
+        })}
+        style={styles.credentialInput}
+      />
+      <input
+        type="text"
+        placeholder="WordPress API Key (Optional)"
+        value={credentials.wordpress.apiKey}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          wordpress: { ...credentials.wordpress, apiKey: e.target.value }
+        })}
+        style={styles.credentialInput}
+      />
+      <p style={styles.credentialSecureNote}>
+        🔒 Credentials are encrypted and stored securely.
+      </p>
+    </>
+  );
+
+  // ===== SHOPIFY CREDENTIALS =====
+  const renderShopifyCredentials = () => (
+    <>
+      <input
+        type="text"
+        placeholder="Shopify Store URL (e.g., mystore.myshopify.com)"
+        value={credentials.shopify.storeUrl}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          shopify: { ...credentials.shopify, storeUrl: e.target.value }
+        })}
+        style={styles.credentialInputFirst}
+      />
+      <input
+        type="text"
+        placeholder="Shopify API Key"
+        value={credentials.shopify.apiKey}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          shopify: { ...credentials.shopify, apiKey: e.target.value }
+        })}
+        style={styles.credentialInput}
+      />
+      <input
+        type="password"
+        placeholder="Shopify Access Token"
+        value={credentials.shopify.accessToken}
+        onChange={(e) => setCredentials({
+          ...credentials,
+          shopify: { ...credentials.shopify, accessToken: e.target.value }
+        })}
+        style={styles.credentialInput}
+      />
+      <p style={styles.credentialSecureNote}>
+        🔒 Credentials are encrypted and stored securely.
+      </p>
+    </>
+  );
 
   // ========== RENDER AEO DETAILS ==========
   const renderAEODetails = (aeoData: any) => {
@@ -1185,7 +1916,7 @@ const UrlAnalyzer: React.FC = () => {
                    Fix {aeoData.issues.length} AEO Issues
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Subscribe to unlock auto-fix for all AEO issues
+                  🔒 Sign up/login to start your 7-day free trial and fix all issues
                 </p>
               </div>
             )}
@@ -1281,7 +2012,7 @@ const UrlAnalyzer: React.FC = () => {
                    Fix {geoData.issues.length} GEO Issues
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Subscribe to unlock auto-fix for all GEO issues
+                  🔒 Sign up/login to start your 7-day free trial and fix all issues
                 </p>
               </div>
             )}
@@ -1377,7 +2108,7 @@ const UrlAnalyzer: React.FC = () => {
                   Fix {aioData.issues.length} AIO Issues
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Subscribe to unlock auto-fix for all AIO issues
+                  🔒 Sign up/login to start your 7-day free trial and fix all issues
                 </p>
               </div>
             )}
@@ -1527,7 +2258,7 @@ const UrlAnalyzer: React.FC = () => {
                    Fix {analysisResult.issueCount} SEO Issues
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Subscribe to unlock auto-fix for all SEO issues on your website
+                  🔒 Sign up/login to start your 7-day free trial and fix all issues
                 </p>
               </div>
             )}
@@ -1558,7 +2289,9 @@ const UrlAnalyzer: React.FC = () => {
         padding: '40px',
         maxWidth: '500px',
         width: '90%',
-        border: '1px solid rgba(30,144,255,0.3)'
+        border: '1px solid rgba(30,144,255,0.3)',
+        maxHeight: '90vh',
+        overflowY: 'auto'
       }}>
         <div style={{ textAlign: 'center', marginBottom: '20px' }}>
           <div style={{ fontSize: '48px', marginBottom: '10px' }}>
@@ -1571,19 +2304,19 @@ const UrlAnalyzer: React.FC = () => {
               ? 'WordPress Connection Required' 
               : analysisResult?.platform === 'shopify'
               ? 'Shopify Connection Required'
-              : 'Website Connection Required'}
+              : 'FTP/SFTP Connection Required'}
           </h3>
           <p style={{ color: '#10b981', marginBottom: '10px', fontSize: '14px' }}>
-            ✅ Payment Successful! You have an active subscription.
+            ✅ Free Trial Active! You have {trialData?.days_remaining || 7} days remaining.
           </p>
           <p style={{ color: '#94a3b8', fontSize: '14px' }}>
             {selectedFixType === 'ai_guide' 
-              ? '🎯 Your AI-powered manual guide with detailed implementation steps will be available in your dashboard.'
+              ? '🎯 Your AI-powered manual guide will be available in your dashboard with detailed implementation steps.'
               : analysisResult?.platform === 'wordpress' 
               ? 'Please enter your WordPress credentials to start auto-fixing.'
               : analysisResult?.platform === 'shopify'
               ? 'Please enter your Shopify credentials to start auto-fixing.'
-              : 'Please enter your website credentials to start auto-fixing.'}
+              : 'Please enter your FTP/SFTP credentials to start auto-fixing.'}
             <br />
             <span style={{ fontSize: '12px', color: '#64748b' }}>Your credentials are encrypted and secure.</span>
           </p>
@@ -1613,241 +2346,18 @@ const UrlAnalyzer: React.FC = () => {
           >
             <span style={styles.fixTypeLabel}>📋 AI Manual Guide</span>
             <span style={styles.fixTypeDesc}>Get AI-powered implementation guide</span>
-            <span style={styles.paidBadge}>Available in Dashboard</span>
+            <span style={styles.paidBadge}>View in Dashboard</span>
           </div>
         </div>
         
         {selectedFixType === 'auto_fix' && (
           <>
-            {analysisResult?.platform === 'wordpress' && (
-              <>
-                <input
-                  type="text"
-                  placeholder="WordPress Site URL (e.g., https://yoursite.com)"
-                  value={credentials.wordpress.siteUrl}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    wordpress: { ...credentials.wordpress, siteUrl: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    marginTop: '15px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="WordPress Username"
-                  value={credentials.wordpress.username}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    wordpress: { ...credentials.wordpress, username: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="password"
-                  placeholder="WordPress Password"
-                  value={credentials.wordpress.password}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    wordpress: { ...credentials.wordpress, password: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="WordPress API Key (Optional)"
-                  value={credentials.wordpress.apiKey}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    wordpress: { ...credentials.wordpress, apiKey: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-              </>
-            )}
+            {/* ===== CONDITIONAL CREDENTIAL RENDERING ===== */}
+            {analysisResult?.platform === 'wordpress' && renderWordPressCredentials()}
+            {analysisResult?.platform === 'shopify' && renderShopifyCredentials()}
+            {analysisResult?.platform === 'custom' && renderCustomWebsiteCredentials()}
             
-            {analysisResult?.platform === 'shopify' && (
-              <>
-                <input
-                  type="text"
-                  placeholder="Shopify Store URL (e.g., mystore.myshopify.com)"
-                  value={credentials.shopify.storeUrl}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    shopify: { ...credentials.shopify, storeUrl: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    marginTop: '15px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="Shopify API Key"
-                  value={credentials.shopify.apiKey}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    shopify: { ...credentials.shopify, apiKey: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="password"
-                  placeholder="Shopify Access Token"
-                  value={credentials.shopify.accessToken}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    shopify: { ...credentials.shopify, accessToken: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-              </>
-            )}
-            
-            {analysisResult?.platform === 'custom' && (
-              <>
-                <input
-                  type="text"
-                  placeholder="Website Admin URL (e.g., https://yoursite.com/admin)"
-                  value={credentials.custom.siteUrl}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    custom: { ...credentials.custom, siteUrl: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    marginTop: '15px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="Username/Email"
-                  value={credentials.custom.username}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    custom: { ...credentials.custom, username: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="password"
-                  placeholder="Password"
-                  value={credentials.custom.password}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    custom: { ...credentials.custom, password: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <input
-                  type="text"
-                  placeholder="API Key (Optional)"
-                  value={credentials.custom.apiKey}
-                  onChange={(e) => setCredentials({
-                    ...credentials,
-                    custom: { ...credentials.custom, apiKey: e.target.value }
-                  })}
-                  style={{
-                    width: '100%',
-                    padding: '12px',
-                    marginBottom: '12px',
-                    background: 'rgba(255,255,255,0.05)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                    borderRadius: '8px',
-                    color: 'white',
-                    fontSize: '14px'
-                  }}
-                />
-                <p style={{ color: '#64748b', fontSize: '12px', marginTop: '10px' }}>
-                  🔒 Credentials are encrypted and stored securely.
-                </p>
-              </>
-            )}
+            {!analysisResult?.platform && renderCustomWebsiteCredentials()}
           </>
         )}
         
@@ -2048,7 +2558,9 @@ const UrlAnalyzer: React.FC = () => {
         </div>
         {hasActiveSubscription ? (
           <div style={{ marginTop: '8px', padding: '4px 16px', background: 'rgba(16,185,129,0.15)', borderRadius: '20px', display: 'inline-block' }}>
-            <span style={{ color: '#10b981', fontSize: '13px' }}>✅ Active Subscription - Auto-Fix Enabled</span>
+            <span style={{ color: '#10b981', fontSize: '13px' }}>
+              {trialData?.days_remaining > 0 ? `✅ Free Trial Active - ${trialData.days_remaining} days left` : '✅ Active Subscription'}
+            </span>
           </div>
         ) : (
           <div style={{ marginTop: '8px', padding: '4px 16px', background: 'rgba(245,158,11,0.15)', borderRadius: '20px', display: 'inline-block' }}>
@@ -2066,6 +2578,8 @@ const UrlAnalyzer: React.FC = () => {
       
       {!showAnalysis && !showResults && !isAnalyzing && !isFixing && (
         <div style={{ background: 'linear-gradient(135deg, rgba(15, 15, 30, 0.95), rgba(20, 20, 40, 0.95))', padding: '30px', borderRadius: '20px', border: '1px solid rgba(30, 144, 255, 0.3)' }}>
+          {renderTrialBanner()}
+          
           <input 
             type="text" 
             placeholder="example.com or https://example.com" 
@@ -2088,8 +2602,21 @@ const UrlAnalyzer: React.FC = () => {
           >
             START AUTOMATION
           </button>
+          
+          {trialData && !hasActiveSubscription && !trialData.is_expired && !trialData.free_trial_used && trialData.days_remaining > 0 && (
+            <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '12px', color: '#10b981' }}>
+              🎯 Free trial active • {trialData.days_remaining} days remaining • Auto-fix enabled
+            </p>
+          )}
+          
+          {trialData && (trialData.is_expired || trialData.free_trial_used) && !hasActiveSubscription && (
+            <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '12px', color: '#ef4444' }}>
+              🔒 Free trial expired • <a href="/pricing" style={{ color: '#ef4444', textDecoration: 'underline' }}>Subscribe now</a> to continue
+            </p>
+          )}
+          
           <p style={{ textAlign: 'center', marginTop: '15px', fontSize: '12px', color: '#64748b' }}>
-            Free analysis • Subscribe to auto-fix issues • SEO • AEO • GEO • AIO
+            Free analysis • {hasActiveSubscription ? '✅ Auto-Fix Enabled' : 'Sign up for 7-day free trial'} • SEO • AEO • GEO • AIO
           </p>
         </div>
       )}
@@ -2097,7 +2624,7 @@ const UrlAnalyzer: React.FC = () => {
       {isAnalyzing && (
         <div style={{ textAlign: 'center', padding: '50px 40px', background: 'linear-gradient(135deg, rgba(15, 15, 30, 0.95), rgba(20, 20, 40, 0.95))', borderRadius: '20px', marginTop: '20px' }}>
           <div style={{ fontSize: '56px', marginBottom: '20px' }}><span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>🔍</span></div>
-          <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>Finding Issues By AI Which Affecting Your Ranking </h3>
+          <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>Finding Issues By AI Which Affecting Your Ranking</h3>
           <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please wait while we analyze your website for SEO, AEO, GEO & AIO issues</p>
         </div>
       )}
@@ -2115,6 +2642,7 @@ const UrlAnalyzer: React.FC = () => {
       {showAnalysis && renderAIAnalysisTabs()}
       {showResults && renderFixResults()}
       {showCredentialModal && <CredentialModal />}
+      {showLoginPrompt && <LoginPromptModal />}
       
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
     </div>

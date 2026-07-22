@@ -16,7 +16,7 @@ const Login: React.FC = () => {
   // Get the backend URL from environment with proper fallbacks
   const getBackendUrl = () => {
     // Use the Render backend URL directly
-    const backendUrl = 'https://ai-seo-backend-f57j.onrender.com';
+    const backendUrl = 'https://ai-seo-backend-slap.onrender.com';
     return backendUrl;
   };
 

@@ -9,7 +9,7 @@ const Pricing: React.FC<PricingProps> = ({ onSelectPlan }) => {
   const plans = [
     {
       name: 'Starter',
-      price: '$49',
+      price: '$29',
       period: '/month',
       description: 'Perfect for small websites',
       features: [
@@ -29,7 +29,7 @@ const Pricing: React.FC<PricingProps> = ({ onSelectPlan }) => {
     },
     {
       name: 'Professional',
-      price: '$149',
+      price: '$99',
       period: '/month',
       description: 'Perfect for growing businesses',
       features: [
@@ -50,7 +50,7 @@ const Pricing: React.FC<PricingProps> = ({ onSelectPlan }) => {
     },
     {
       name: 'Enterprise',
-      price: '$299',
+      price: '$199',
       period: '/month',
       description: 'Perfect for agencies & large teams',
       features: [

@@ -27,7 +27,7 @@ const Signup: React.FC = () => {
 
   // Get backend URL from environment with fallback
   const env = (import.meta as unknown as ImportMeta).env;
-  const BACKEND_URL = env.VITE_BACKEND_URL || 'https://ai-seo-backend-f57j.onrender.com';
+  const BACKEND_URL = env.VITE_BACKEND_URL || 'https://ai-seo-backend-slap.onrender.com';
   // For development, use the same backend URL
   const API_URL = BACKEND_URL;
 

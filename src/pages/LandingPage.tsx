@@ -312,8 +312,8 @@ const LandingPage: React.FC = () => {
             </div>
             
             <h1>
-              <span className="gradient-text"> Automated SEO, AEO, GEO & AIO Excellence</span><br />
-              Powered by AI Intelligence
+              <span className="gradient-text">Struggling to Rank on Google & AI Platforms?</span><br />
+              "SEOSPS Boost Ranking And Traffic On Your Websites"
             </h1>
             
             <p className="hero-subtitle">
