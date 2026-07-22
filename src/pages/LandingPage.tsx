@@ -190,7 +190,7 @@ const LandingPage: React.FC = () => {
   const pricingPlans = [
     {
       name: 'Starter',
-      price: '$49',
+      price: '$29',
       period: '/month',
       description: 'Perfect for small websites',
       features: [
@@ -206,7 +206,7 @@ const LandingPage: React.FC = () => {
     },
     {
       name: 'Professional',
-      price: '$149',
+      price: '$99',
       period: '/month',
       description: 'Perfect for growing businesses',
       features: [
@@ -222,7 +222,7 @@ const LandingPage: React.FC = () => {
     },
     {
       name: 'Enterprise',
-      price: '$299',
+      price: '$199',
       period: '/month',
       description: 'Perfect for agencies & large teams',
       features: [

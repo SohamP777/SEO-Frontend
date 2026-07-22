@@ -320,7 +320,7 @@ const UrlAnalyzer: React.FC = () => {
           gap: '10px'
         }}>
           <span style={{ color: '#ef4444', fontSize: '14px' }}>
-            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended.'}
+            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended.Subscribed for Continue with SEOSPS'}
           </span>
           <a 
             href="/pricing" 

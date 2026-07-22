@@ -167,30 +167,30 @@ useEffect(() => {
           'starter': {
             id: 'starter',
             name: 'Starter',
-            monthlyAmount: 49,
-            yearlyAmount: 470,
-            monthlyPrice: '$49',
-            yearlyPrice: '$470',
+            monthlyAmount: 29,
+            yearlyAmount: 278,
+            monthlyPrice: '$29',
+            yearlyPrice: '$278',
             yearlyDiscount: 'Save 20%',
             features: ['SEO Analysis', 'Basic Reports', 'Monthly Updates', 'Email Support']
           },
           'professional': {
             id: 'professional',
             name: 'Professional',
-            monthlyAmount: 149,
-            yearlyAmount: 1430,
-            monthlyPrice: '$149',
-            yearlyPrice: '$1,430',
+            monthlyAmount: 99,
+            yearlyAmount: 950,
+            monthlyPrice: '$99',
+            yearlyPrice: '$950',
             yearlyDiscount: 'Save 20%',
             features: ['Advanced SEO Analysis', 'Auto-Fix Issues', 'Daily Monitoring', 'Priority Support', 'API Access']
           },
           'enterprise': {
             id: 'enterprise',
             name: 'Enterprise',
-            monthlyAmount: 299,
-            yearlyAmount: 2870,
-            monthlyPrice: '$299',
-            yearlyPrice: '$2,870',
+            monthlyAmount: 199,
+            yearlyAmount: 1910,
+            monthlyPrice: '$199',
+            yearlyPrice: '$1910',
             yearlyDiscount: 'Save 20%',
             features: ['Everything in Professional', 'Custom Solutions', '24/7 Support', 'SLA Agreement']
           }
