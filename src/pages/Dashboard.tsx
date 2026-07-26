@@ -6,7 +6,8 @@ import {
   AreaChart, Area
 } from 'recharts';
 
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'https://ai-seo-backend-slap.onrender.com';
+// ✅ FIX: Use window.env or hardcode for Vite
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-xqvr.onrender.com';
 
 interface ScanHistory {
   id: string;
@@ -86,6 +87,17 @@ interface TrialData {
   message?: string;
 }
 
+interface FixResult {
+  success: boolean;
+  message: string;
+  fixesApplied: string[];
+  fixedCount: number;
+  newScore: number;
+  recommendations: string[];
+  scanId?: string;
+  url?: string;
+}
+
 const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -105,19 +117,22 @@ const Dashboard: React.FC = () => {
   });
   const [selectedScan, setSelectedScan] = useState<ScanHistory | null>(null);
   const [aiGuideReport, setAiGuideReport] = useState<AIGuideReport | null>(null);
-  const [loadingAIReport, setLoadingAIReport] = useState(false);
+  // ✅ FIX: Remove unused state or prefix with underscore
+  // const [loadingAIReport, setLoadingAIReport] = useState(false); // ← REMOVED
   const [error, setError] = useState<string | null>(null);
   
-  // Guide data from navigation state
   const [guideData, setGuideData] = useState<any>(null);
-  const [guideScanId, setGuideScanId] = useState<string | null>(null);
+  // ✅ FIX: Remove unused state
+  // const [guideScanId, setGuideScanId] = useState<string | null>(null); // ← REMOVED
+  const [showGuide, setShowGuide] = useState<boolean>(false);
   
-  // Trial & Subscription State
+ const [_fixResult, setFixResult] = useState<FixResult | null>(null);
+const [showFixResults, setShowFixResults] = useState<boolean>(false);
+  
   const [trialData, setTrialData] = useState<TrialData | null>(null);
   const [hasActiveSubscription, setHasActiveSubscription] = useState<boolean>(false);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   
-  // Advanced SEO Analysis State
   const [advancedSEO, setAdvancedSEO] = useState<AdvancedSEOAnalysis | null>(null);
   const [activeAdvancedTab, setActiveAdvancedTab] = useState<'aeo' | 'geo' | 'aio'>('aeo');
   const [loadingAdvanced, setLoadingAdvanced] = useState(false);
@@ -181,7 +196,6 @@ const Dashboard: React.FC = () => {
   // ========== FETCH GUIDE REPORT FROM API ==========
   const fetchGuideReport = async (scanId: string) => {
     try {
-      setLoadingAIReport(true);
       const token = localStorage.getItem('token');
       if (!token) {
         console.log('No token found, skipping guide fetch');
@@ -197,33 +211,51 @@ const Dashboard: React.FC = () => {
         }
       });
 
-      if (response.ok) {
-        const data = await response.json();
-        console.log('📋 Guide API Response:', data);
-        
-        if (data.report && data.report.recommendations && data.report.recommendations.length > 0) {
-          setAiGuideReport(data.report);
-          setGuideData(data.report);
-          console.log('✅ Guide loaded successfully:', data.report.recommendations.length, 'recommendations');
-        } else if (data.success && data.report) {
-          setAiGuideReport(data.report);
-          setGuideData(data.report);
-        } else {
-          console.log('ℹ️ No guide found for scanId:', scanId);
-          setAiGuideReport(null);
-          setGuideData(null);
-        }
-      } else {
+      if (!response.ok) {
         console.log('⚠️ Failed to fetch guide, status:', response.status);
         setAiGuideReport(null);
         setGuideData(null);
+        setShowGuide(false);
+        return;
+      }
+
+      const data = await response.json();
+      console.log('📋 Guide API Response:', data);
+
+      if (data.success && data.report) {
+        const report = data.report;
+        
+        if (report.recommendations && Array.isArray(report.recommendations) && report.recommendations.length > 0) {
+          console.log('✅ Guide loaded successfully:', report.recommendations.length, 'recommendations');
+          setAiGuideReport(report);
+          setGuideData(report);
+          setShowGuide(true);
+        } else {
+          console.log('ℹ️ No recommendations in guide for scanId:', scanId);
+          const emptyReport = {
+            id: report.id || '',
+            scanId: report.scanId || scanId,
+            recommendations: [],
+            estimatedTimeline: report.estimatedTimeline || '2-4 weeks',
+            effortLevel: report.effortLevel || 'Medium',
+            guideSource: report.guideSource || 'none',
+            generatedAt: report.generatedAt || new Date().toISOString()
+          };
+          setAiGuideReport(emptyReport);
+          setGuideData(emptyReport);
+          setShowGuide(true);
+        }
+      } else {
+        console.log('ℹ️ No guide found for scanId:', scanId);
+        setAiGuideReport(null);
+        setGuideData(null);
+        setShowGuide(false);
       }
     } catch (error) {
       console.error('Failed to fetch AI guide report:', error);
       setAiGuideReport(null);
       setGuideData(null);
-    } finally {
-      setLoadingAIReport(false);
+      setShowGuide(false);
     }
   };
 
@@ -478,63 +510,159 @@ const Dashboard: React.FC = () => {
 
   // ========== RENDER AI MANUAL GUIDE ==========
   const renderAIManualGuide = () => {
-    const report = guideData || aiGuideReport;
+    console.log('🔍 renderAIManualGuide called');
+    console.log('📋 guideData:', guideData);
+    console.log('📋 aiGuideReport:', aiGuideReport);
     
-    if (!report || !report.recommendations || report.recommendations.length === 0) {
+    const report = guideData || aiGuideReport;
+    console.log('📋 final report:', report);
+    
+    if (!report) {
+      console.log('❌ No report found');
       return (
-        <div style={styles.guideContainer}>
+        <div style={styles.guideCard}>
           <div style={styles.guideHeaderSection}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
               <span style={{ fontSize: '40px' }}>📋</span>
               <div>
                 <h2 style={{ color: '#1e90ff', margin: 0, fontSize: '28px' }}>AI Manual Guide</h2>
-                <p style={{ color: '#94a3b8', margin: '5px 0 0 0' }}>No guide available for this scan</p>
+                <p style={{ color: '#94a3b8', margin: '5px 0 0 0' }}>
+                  No guide available. Run a new analysis to generate a guide.
+                </p>
               </div>
             </div>
           </div>
-          <div style={{ textAlign: 'center', padding: '40px' }}>
-            <p style={{ color: '#94a3b8' }}>No recommendations found. Run a new scan to generate an AI guide.</p>
-            <Link to="/analyzer" style={{
-              display: 'inline-block',
-              marginTop: '20px',
-              padding: '12px 28px',
-              background: '#1e90ff',
-              color: 'white',
-              borderRadius: '10px',
-              textDecoration: 'none',
-              fontWeight: '500'
-            }}>
-              🔍 Run New Scan
+          <div style={{ textAlign: 'center', padding: '40px 20px' }}>
+            <p style={{ color: '#94a3b8', fontSize: '16px' }}>
+              🔍 No AI Manual Guide found for this website.
+            </p>
+            <p style={{ color: '#64748b', fontSize: '14px', marginTop: '8px' }}>
+              Click the button below to run a new scan and generate a guide.
+            </p>
+            <Link to="/analyzer" style={styles.analyzerLink}>
+              🔍 Run New Scan to Generate Guide
             </Link>
+          </div>
+          <div style={styles.guideActions}>
+            <button 
+              onClick={() => {
+                setShowGuide(false);
+                setGuideData(null);
+                setAiGuideReport(null);
+                loadRealData();
+              }}
+              style={styles.dashboardButton}
+            >
+              📊 Back to Dashboard
+            </button>
           </div>
         </div>
       );
     }
 
     const recommendations = report.recommendations || [];
+    console.log('📋 recommendations count:', recommendations.length);
+    
+    if (recommendations.length === 0) {
+      console.log('📋 No recommendations found - showing fallback message');
+      return (
+        <div style={styles.guideCard}>
+          <div style={styles.guideHeaderSection}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
+              <span style={{ fontSize: '40px' }}>✅</span>
+              <div>
+                <h2 style={{ color: '#10b981', margin: 0, fontSize: '28px' }}>Your Website is Already Optimized!</h2>
+                <p style={{ color: '#94a3b8', margin: '5px 0 0 0' }}>
+                  {report.guideSource === 'openai' ? '🤖 AI-Powered' : 
+                   report.guideSource === 'manual-fallback' ? '📝 Manual (AI Fallback)' : 
+                   '📝 Manual Guide'} • 
+                  Generated {report.generatedAt ? new Date(report.generatedAt).toLocaleDateString() : 'Today'}
+                </p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              <span style={{ ...styles.guideBadge, background: 'rgba(16,185,129,0.15)', color: '#10b981' }}>✅ No Issues Found</span>
+              <span style={{ ...styles.guideBadge, background: 'rgba(30,144,255,0.15)', color: '#1e90ff' }}>⏱️ {report.estimatedTimeline || '2-4 weeks'}</span>
+            </div>
+          </div>
+
+          <div style={{ 
+            textAlign: 'center', 
+            padding: '40px 20px',
+            background: 'rgba(16,185,129,0.05)',
+            borderRadius: '12px',
+            border: '1px solid rgba(16,185,129,0.2)'
+          }}>
+            <div style={{ fontSize: '64px', marginBottom: '20px' }}>🏆</div>
+            <h3 style={{ color: '#10b981', marginBottom: '12px', fontSize: '24px' }}>
+              No Critical SEO Issues Found!
+            </h3>
+            <p style={{ color: '#94a3b8', fontSize: '16px', maxWidth: '600px', margin: '0 auto' }}>
+              Your website is already well-optimized for SEO. Keep up the good work!
+            </p>
+            <p style={{ color: '#64748b', fontSize: '14px', marginTop: '12px' }}>
+              📊 Continue monitoring your website regularly to maintain these results.
+            </p>
+          </div>
+
+          <div style={styles.guideActions}>
+            <button 
+              onClick={() => {
+                setShowGuide(false);
+                setGuideData(null);
+                setAiGuideReport(null);
+                loadRealData();
+              }}
+              style={styles.dashboardButton}
+            >
+              📊 Back to Dashboard
+            </button>
+            <Link to="/analyzer" style={styles.analyzerLink}>
+              🔍 Run Another Scan
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
+    console.log('✅ Rendering recommendations:', recommendations.length);
     const estimatedTimeline = report.estimatedTimeline || '2-4 weeks';
     const effortLevel = report.effortLevel || 'Medium';
-    const guideSource = report.guideSource || 'manual';
+    const guideSource = report.guideSource || report.source || 'manual';
+    const generatedAt = report.generatedAt || report.createdAt || new Date().toISOString();
 
     return (
-      <div style={styles.guideContainer}>
+      <div style={styles.guideCard}>
         <div style={styles.guideHeaderSection}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '15px' }}>
             <span style={{ fontSize: '40px' }}>📋</span>
             <div>
               <h2 style={{ color: '#1e90ff', margin: 0, fontSize: '28px' }}>AI Manual Guide</h2>
               <p style={{ color: '#94a3b8', margin: '5px 0 0 0' }}>
-                {guideSource === 'openai' ? '🤖 AI-Powered' : '📝 Manual'} Guide • 
-                {report.generatedAt ? ` Generated ${new Date(report.generatedAt).toLocaleDateString()}` : ' Today'}
+                {guideSource === 'openai' ? '🤖 AI-Powered' : 
+                 guideSource === 'manual-fallback' ? '📝 Manual (AI Fallback)' : 
+                 '📝 Manual Guide'} • 
+                Generated {new Date(generatedAt).toLocaleDateString()}
+                {report.scanId && ` • Scan ID: ${report.scanId.substring(0, 8)}`}
               </p>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <span style={styles.guideBadge}>⏱️ {estimatedTimeline}</span>
-            <span style={styles.guideBadge}>💪 {effortLevel} Effort</span>
+            <span style={{ ...styles.guideBadge, background: 'rgba(30,144,255,0.15)', color: '#1e90ff' }}>⏱️ {estimatedTimeline}</span>
+            <span style={{ ...styles.guideBadge, background: 'rgba(245,158,11,0.15)', color: '#f59e0b' }}>💪 {effortLevel} Effort</span>
             {guideSource === 'openai' && (
-              <span style={{ ...styles.guideBadge, background: 'rgba(16,185,129,0.2)', color: '#10b981' }}>
+              <span style={{ ...styles.guideBadge, background: 'rgba(16,185,129,0.15)', color: '#10b981' }}>
                 ✨ AI Generated
+              </span>
+            )}
+            {guideSource === 'manual-fallback' && (
+              <span style={{ ...styles.guideBadge, background: 'rgba(245,158,11,0.15)', color: '#f59e0b' }}>
+                ⚠️ Fallback Guide
+              </span>
+            )}
+            {guideSource === 'manual' && (
+              <span style={{ ...styles.guideBadge, background: 'rgba(30,144,255,0.15)', color: '#1e90ff' }}>
+                📝 Manual Guide
               </span>
             )}
           </div>
@@ -549,6 +677,8 @@ const Dashboard: React.FC = () => {
           const priorityColor = rec.priority === 'Critical' ? '#ef4444' :
                                rec.priority === 'High' ? '#f59e0b' :
                                rec.priority === 'Medium' ? '#3b82f6' : '#10b981';
+          
+          const recSource = rec.source || rec.guideSource || guideSource;
           
           return (
             <div key={index} style={{
@@ -581,9 +711,11 @@ const Dashboard: React.FC = () => {
                   ))}
                 </ul>
               </div>
-              {rec.source && (
+              {recSource && (
                 <div style={{ marginTop: '10px', fontSize: '11px', color: '#64748b' }}>
-                  Source: {rec.source === 'openai' ? '🤖 AI' : '📝 Manual'}
+                  Source: {recSource === 'openai' ? '🤖 AI' : 
+                           recSource === 'manual-fallback' ? '📝 Manual (Fallback)' : 
+                           '📝 Manual'}
                 </div>
               )}
             </div>
@@ -593,26 +725,18 @@ const Dashboard: React.FC = () => {
         <div style={styles.guideActions}>
           <button 
             onClick={() => {
+              setShowGuide(false);
               setGuideData(null);
               setAiGuideReport(null);
-              setGuideScanId(null);
-              navigate('/analyzer');
-            }}
-            style={styles.backButton}
-          >
-            ← Back to Analyzer
-          </button>
-          <button 
-            onClick={() => {
-              setGuideData(null);
-              setAiGuideReport(null);
-              setGuideScanId(null);
               loadRealData();
             }}
             style={styles.dashboardButton}
           >
-            📊 View Dashboard
+            📊 Back to Dashboard
           </button>
+          <Link to="/analyzer" style={styles.analyzerLink}>
+            🔍 Run New Scan
+          </Link>
         </div>
       </div>
     );
@@ -847,14 +971,91 @@ const Dashboard: React.FC = () => {
       
       setSelectedScan(latestScan);
       
+      console.log('🔍 Checking for guide data...');
+      console.log('📍 location.state:', location.state);
+      
+      if (location.state?.guideData) {
+        console.log('✅ Found guideData in location.state');
+        const guideDataFromState = location.state.guideData;
+        
+        let formattedGuideData = guideDataFromState;
+        
+        if (guideDataFromState.data && guideDataFromState.data.recommendations) {
+          formattedGuideData = guideDataFromState.data;
+        }
+        
+        if (guideDataFromState.recommendations) {
+          formattedGuideData = guideDataFromState;
+        }
+        
+        if (guideDataFromState.guideData) {
+          formattedGuideData = guideDataFromState.guideData;
+        }
+        
+        console.log('📋 Setting guideData:', formattedGuideData);
+        setGuideData(formattedGuideData);
+        setShowGuide(true);
+        setLoading(false);
+        return;
+      }
+      
+      if (location.state?.guideGenerated && location.state?.guideData) {
+        console.log('✅ Guide Generated from Auto-Fix');
+        setGuideData(location.state.guideData);
+        setShowGuide(true);
+        setLoading(false);
+        return;
+      }
+      
+      if (location.state?.fixResult) {
+        console.log('🔧 Auto-fix result received');
+        setFixResult(location.state.fixResult);
+        setShowFixResults(true);
+        setLoading(false);
+        return;
+      }
+      
+      if (location.state?.scanId && !location.state?.guideData && !guideData) {
+        console.log('📋 Fetching guide for scanId from state:', location.state.scanId);
+        await fetchGuideReport(location.state.scanId);
+      }
+      
+      if (latestScan && latestScan.id && !guideData && !aiGuideReport && !showGuide) {
+        console.log('📋 Checking for existing guide for latest scan:', latestScan.id);
+        try {
+          const token = localStorage.getItem('token');
+          if (token) {
+            const guideCheckResponse = await fetch(`${BACKEND_URL}/api/seo/ai-guide/${latestScan.id}`, {
+              headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+              }
+            });
+            
+            if (guideCheckResponse.ok) {
+              const data = await guideCheckResponse.json();
+              if (data.report && data.report.recommendations && data.report.recommendations.length > 0) {
+                console.log('📋 Found existing guide for latest scan:', latestScan.id);
+                setAiGuideReport(data.report);
+                setGuideData(data.report);
+                setShowGuide(true);
+              }
+            }
+          }
+        } catch (err) {
+          console.log('⚠️ Error checking for existing guide:', err);
+        }
+      }
+      
+      if ((guideData || aiGuideReport) && !showGuide) {
+        console.log('📋 Found guide data but showGuide is false, setting to true');
+        setShowGuide(true);
+        setLoading(false);
+        return;
+      }
+      
       if (latestScan && latestScan.id) {
         await fetchAdvancedSEOAnalysis(latestScan.id);
-        
-        // Only fetch guide if not already loaded from navigation
-        if (!guideData && !aiGuideReport && !guideScanId) {
-          console.log('📋 Fetching guide for latest scan:', latestScan.id);
-          await fetchGuideReport(latestScan.id);
-        }
       }
       
     } catch (error) {
@@ -863,37 +1064,50 @@ const Dashboard: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [navigate]);
+  }, [navigate, location.state]);
 
   // ========== EFFECTS ==========
   useEffect(() => {
-    // Check for guide data from navigation state
+    console.log('🔍 Dashboard mounted, location.state:', location.state);
+    
     if (location.state?.guideData) {
-      setGuideData(location.state.guideData);
-      console.log('📋 Guide Data Received from navigation:', location.state.guideData);
-    }
-    
-    // Check for scanId from navigation state
-    if (location.state?.scanId) {
-      setGuideScanId(location.state.scanId);
-      console.log('📋 ScanId received from navigation:', location.state.scanId);
-      // Fetch guide if we have scanId but no guideData
-      if (!location.state?.guideData) {
-        fetchGuideReport(location.state.scanId);
+      console.log('✅ Guide data found in location.state, displaying immediately');
+      const guideDataFromState = location.state.guideData;
+      
+      let formattedGuideData = guideDataFromState;
+      if (guideDataFromState.data?.recommendations) {
+        formattedGuideData = guideDataFromState.data;
       }
+      if (guideDataFromState.guideData?.recommendations) {
+        formattedGuideData = guideDataFromState.guideData;
+      }
+      
+      setGuideData(formattedGuideData);
+      setShowGuide(true);
+      setLoading(false);
+      return;
     }
     
-    // Check for payment success
-    if (location.state?.paymentSuccess && location.state?.scanId) {
-      console.log('💰 Payment success, fetching guide for scan:', location.state.scanId);
-      fetchGuideReport(location.state.scanId);
+    if (location.state?.fixResult) {
+      console.log('🔧 Fix result found in location.state');
+      setFixResult(location.state.fixResult);
+      setShowFixResults(true);
+      setLoading(false);
+      return;
     }
     
-    // Load dashboard data
+    if (location.state?.guideGenerated && location.state?.guideData) {
+      console.log('✅ Guide Generated flag found');
+      setGuideData(location.state.guideData);
+      setShowGuide(true);
+      setLoading(false);
+      return;
+    }
+    
     loadRealData();
     
     const intervalId = setInterval(() => {
-      if (!guideData && !aiGuideReport) {
+      if (!showGuide && !showFixResults) {
         loadRealData();
       }
     }, 300000);
@@ -901,14 +1115,36 @@ const Dashboard: React.FC = () => {
     return () => {
       clearInterval(intervalId);
     };
-  }, [loadRealData, location]);
+  }, [loadRealData, location.state]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) {
+      console.log('⚠️ No token found, redirecting to login');
       navigate('/login');
+    } else {
+      console.log('✅ Token found, user is authenticated');
     }
   }, [navigate]);
+
+  useEffect(() => {
+    if (location.state?.guideData) {
+      console.log('🔄 Location state updated with guide data');
+      const guideDataFromState = location.state.guideData;
+      
+      let formattedGuideData = guideDataFromState;
+      if (guideDataFromState.data?.recommendations) {
+        formattedGuideData = guideDataFromState.data;
+      }
+      if (guideDataFromState.guideData?.recommendations) {
+        formattedGuideData = guideDataFromState.guideData;
+      }
+      
+      setGuideData(formattedGuideData);
+      setShowGuide(true);
+      setLoading(false);
+    }
+  }, [location.state]);
 
   // ========== HELPER FUNCTIONS ==========
   const getScoreColor = (score: number) => {
@@ -926,18 +1162,6 @@ const Dashboard: React.FC = () => {
     if (score >= 60) return { letter: 'C', label: 'Fair', color: '#f59e0b' };
     if (score >= 50) return { letter: 'D', label: 'Needs Work', color: '#f97316' };
     return { letter: 'F', label: 'Critical', color: '#ef4444' };
-  };
-
-  const getPriorityStyle = (priority: string) => {
-    if (priority === 'Critical') {
-      return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#ef4444', color: 'white' };
-    } else if (priority === 'High') {
-      return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#f59e0b', color: 'white' };
-    } else if (priority === 'Medium') {
-      return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#3b82f6', color: 'white' };
-    } else {
-      return { padding: '2px 10px', borderRadius: '16px', fontSize: '10px', fontWeight: '600', backgroundColor: '#10b981', color: 'white' };
-    }
   };
 
   const handleLogout = () => {
@@ -1567,49 +1791,6 @@ const Dashboard: React.FC = () => {
                   {renderAdvancedSEOTabs()}
                 </div>
 
-                {loadingAIReport ? (
-                  <div style={styles.loadingCard}>
-                    <div style={styles.spinnerSmall}></div>
-                    <p style={styles.loadingCardText}>Loading AI guide report...</p>
-                  </div>
-                ) : aiGuideReport && !guideData ? (
-                  <div style={styles.guideCard} className="card-hover">
-                    <div style={styles.guideHeader}>
-                      <div>
-                        <span style={styles.guideIcon}>🤖</span>
-                        <span style={styles.guideTitle}>AI-Powered SEO Guide Report</span>
-                      </div>
-                      <div style={styles.guideMeta}>
-                        <span style={styles.guideBadge}>Generated by AI</span>
-                        <span style={styles.guideBadge}>Effort: {aiGuideReport.effortLevel}</span>
-                        <span style={styles.guideBadge}>Timeline: {aiGuideReport.estimatedTimeline}</span>
-                      </div>
-                    </div>
-                    
-                    <p style={styles.guideDescription}>
-                      Based on your website analysis, here's a personalized guide to improve your SEO ranking.
-                    </p>
-                    
-                    {aiGuideReport.recommendations.map((rec, idx) => (
-                      <div key={idx} style={styles.guideSection}>
-                        <div style={styles.guideSectionHeader}>
-                          <span style={getPriorityStyle(rec.priority)}>{rec.priority} Priority</span>
-                          <h4 style={styles.guideSectionTitle}>{rec.title}</h4>
-                        </div>
-                        <p style={styles.guideSectionDesc}>{rec.description}</p>
-                        <div style={styles.actionList}>
-                          {rec.actionItems.map((action, actionIdx) => (
-                            <div key={actionIdx} style={styles.actionItem}>
-                              <span style={styles.actionCheck}>□</span>
-                              <span style={styles.actionText}>{action}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-
                 {selectedScan?.recommendations && selectedScan.recommendations.length > 0 && (
                   <div style={styles.recommendationsCard} className="card-hover">
                     <h3 style={styles.chartTitle}>💡 Quick Recommendations (From Scan)</h3>
@@ -1669,20 +1850,22 @@ const Dashboard: React.FC = () => {
   };
 
   // ========== MAIN RENDER ==========
-  // Show AI Manual Guide if guide data exists
-  if (guideData || aiGuideReport) {
-    return (
-      <div style={styles.container}>
-        {renderTrialBanner()}
-        {renderAIManualGuide()}
-      </div>
-    );
-  }
+  console.log('🔍 Main render - showGuide:', showGuide, 'guideData:', guideData ? 'exists' : 'null');
 
-  // Otherwise show normal dashboard
-  return renderDashboard();
+  return (
+    <div style={styles.container}>
+      {renderTrialBanner()}
+      {renderDashboard()}
+      {(showGuide && (guideData || aiGuideReport)) && (
+        <div style={{ marginTop: '30px' }}>
+          {renderAIManualGuide()}
+        </div>
+      )}
+    </div>
+  );
 };
 
+// ========== STYLES (MUST BE OUTSIDE COMPONENT) ==========
 const styles: { [key: string]: React.CSSProperties } = {
   container: {
     minHeight: '100vh',
@@ -2029,87 +2212,57 @@ const styles: { [key: string]: React.CSSProperties } = {
     marginBottom: '24px',
     border: '2px solid #3b82f6'
   },
-  guideHeader: {
+  guideHeaderSection: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: '20px',
+    marginBottom: '25px',
+    paddingBottom: '20px',
+    borderBottom: '2px solid rgba(30,144,255,0.2)'
+  },
+  guideItem: {
+    background: 'rgba(255,255,255,0.05)',
+    padding: '20px',
+    marginBottom: '20px',
+    borderRadius: '12px',
+    border: '1px solid rgba(255,255,255,0.08)'
+  },
+  guideItemHeader: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: '16px',
-    marginBottom: '20px',
-    paddingBottom: '16px',
-    borderBottom: '1px solid #3b82f6'
-  },
-  guideIcon: {
-    fontSize: '28px',
-    marginRight: '12px'
-  },
-  guideTitle: {
-    fontSize: '20px',
-    fontWeight: 'bold',
-    color: '#3b82f6'
-  },
-  guideMeta: {
-    display: 'flex',
     gap: '10px',
+    marginBottom: '12px'
+  },
+  priorityBadge: {
+    padding: '4px 14px',
+    borderRadius: '20px',
+    fontSize: '12px',
+    fontWeight: '600',
+    color: 'white'
+  },
+  actionItemsContainer: {
+    marginTop: '12px',
+    padding: '12px 16px',
+    background: 'rgba(0,0,0,0.2)',
+    borderRadius: '8px'
+  },
+  guideActions: {
+    display: 'flex',
+    gap: '15px',
+    marginTop: '30px',
+    paddingTop: '20px',
+    borderTop: '1px solid rgba(255,255,255,0.1)',
     flexWrap: 'wrap'
   },
   guideBadge: {
-    padding: '4px 12px',
-    backgroundColor: 'rgba(59,130,246,0.2)',
+    padding: '4px 14px',
     borderRadius: '20px',
-    fontSize: '11px',
-    color: '#3b82f6'
-  },
-  guideDescription: {
-    color: '#9ca3af',
-    fontSize: '13px',
-    marginBottom: '24px',
-    lineHeight: '1.5'
-  },
-  guideSection: {
-    marginBottom: '28px',
-    padding: '20px',
-    backgroundColor: 'rgba(0,0,0,0.3)',
-    borderRadius: '12px'
-  },
-  guideSectionHeader: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    marginBottom: '12px',
-    flexWrap: 'wrap'
-  },
-  guideSectionTitle: {
-    color: 'white',
-    fontSize: '16px',
-    fontWeight: '600',
-    margin: 0
-  },
-  guideSectionDesc: {
-    color: '#9ca3af',
     fontSize: '12px',
-    marginBottom: '16px'
-  },
-  actionList: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, 1fr)',
-    gap: '10px'
-  },
-  actionItem: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    padding: '8px',
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderRadius: '6px'
-  },
-  actionCheck: {
-    color: '#3b82f6',
-    fontSize: '14px'
-  },
-  actionText: {
-    color: '#e5e7eb',
-    fontSize: '12px'
+    fontWeight: '500'
   },
   recommendationsCard: {
     backgroundColor: '#111111',
@@ -2214,13 +2367,14 @@ const styles: { [key: string]: React.CSSProperties } = {
     fontStyle: 'italic',
     gridColumn: 'span 2'
   },
-  // AI Manual Guide Styles
-  guideContainer: {
-    padding: '20px',
-    maxWidth: '900px',
-    margin: '0 auto'
+  fixResultCard: {
+    backgroundColor: '#0a2a1a',
+    borderRadius: '20px',
+    padding: '28px',
+    marginBottom: '24px',
+    border: '2px solid #10b981'
   },
-  guideHeaderSection: {
+  fixResultHeader: {
     display: 'flex',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
@@ -2228,54 +2382,72 @@ const styles: { [key: string]: React.CSSProperties } = {
     gap: '20px',
     marginBottom: '25px',
     paddingBottom: '20px',
-    borderBottom: '2px solid rgba(30,144,255,0.2)'
+    borderBottom: '2px solid rgba(16,185,129,0.2)'
   },
-  guideItem: {
-    background: 'rgba(255,255,255,0.05)',
-    padding: '20px',
-    marginBottom: '20px',
-    borderRadius: '12px',
-    border: '1px solid rgba(255,255,255,0.08)'
-  },
-  guideItemHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: '10px',
-    marginBottom: '12px'
-  },
-  priorityBadge: {
+  fixBadge: {
     padding: '4px 14px',
     borderRadius: '20px',
     fontSize: '12px',
-    fontWeight: '600',
-    color: 'white'
+    fontWeight: '500'
   },
-  actionItemsContainer: {
-    marginTop: '12px',
-    padding: '12px 16px',
-    background: 'rgba(0,0,0,0.2)',
-    borderRadius: '8px'
+  fixListContainer: {
+    marginBottom: '20px',
+    padding: '16px',
+    background: 'rgba(16,185,129,0.05)',
+    borderRadius: '12px',
+    border: '1px solid rgba(16,185,129,0.1)'
   },
-  guideActions: {
+  fixList: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, 1fr)',
+    gap: '8px'
+  },
+  fixItem: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+    padding: '8px 12px',
+    background: 'rgba(255,255,255,0.03)',
+    borderRadius: '6px'
+  },
+  fixCheck: {
+    color: '#10b981',
+    fontSize: '16px',
+    fontWeight: 'bold'
+  },
+  fixText: {
+    color: '#cbd5e1',
+    fontSize: '13px'
+  },
+  recListContainer: {
+    marginBottom: '20px',
+    padding: '16px',
+    background: 'rgba(245,158,11,0.05)',
+    borderRadius: '12px',
+    border: '1px solid rgba(245,158,11,0.1)'
+  },
+  recList: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '6px'
+  },
+  recItem: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '8px',
+    padding: '6px 0'
+  },
+  recBullet: {
+    color: '#f59e0b',
+    fontSize: '14px'
+  },
+  fixActions: {
     display: 'flex',
     gap: '15px',
-    marginTop: '30px',
+    marginTop: '20px',
     paddingTop: '20px',
     borderTop: '1px solid rgba(255,255,255,0.1)',
     flexWrap: 'wrap'
-  },
-  backButton: {
-    padding: '12px 28px',
-    background: 'transparent',
-    border: '2px solid #1e90ff',
-    borderRadius: '10px',
-    color: '#1e90ff',
-    cursor: 'pointer',
-    fontSize: '15px',
-    fontWeight: '500',
-    transition: 'all 0.2s ease'
   },
   dashboardButton: {
     padding: '12px 28px',
@@ -2286,6 +2458,18 @@ const styles: { [key: string]: React.CSSProperties } = {
     cursor: 'pointer',
     fontSize: '15px',
     fontWeight: '500',
+    transition: 'all 0.2s ease'
+  },
+  analyzerLink: {
+    padding: '12px 28px',
+    background: 'transparent',
+    border: '2px solid #1e90ff',
+    borderRadius: '10px',
+    color: '#1e90ff',
+    cursor: 'pointer',
+    fontSize: '15px',
+    fontWeight: '500',
+    textDecoration: 'none',
     transition: 'all 0.2s ease'
   }
 };

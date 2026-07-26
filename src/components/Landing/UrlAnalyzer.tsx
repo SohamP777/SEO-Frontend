@@ -1,3 +1,5 @@
+// UrlAnalyzer.tsx - Complete file with fix for AI Manual Guide
+
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
@@ -69,21 +71,7 @@ interface FixRequest {
   fixType?: 'auto_fix' | 'ai_guide';
 }
 
-// ✅ FIX: Define ImportMetaEnv and ImportMeta
-interface ImportMetaEnv {
-  readonly VITE_BACKEND_URL: string;
-  // Add other env variables here
-}
-
-// ✅ FIX: Use declare global for ImportMeta
-declare global {
-  interface ImportMeta {
-    readonly env: ImportMetaEnv;
-  }
-}
-
-// ✅ FIX: Now this will work
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'https://ai-seo-backend-slap.onrender.com';
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-xqvr.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
@@ -113,7 +101,6 @@ const UrlAnalyzer: React.FC = () => {
   const [selectedFixType, setSelectedFixType] = useState<'auto_fix' | 'ai_guide'>('auto_fix');
   const [showFixTypeSelector, setShowFixTypeSelector] = useState<boolean>(false);
   
-  // ===== CREDENTIALS STATE =====
   const [credentials, setCredentials] = useState({
     wordpress: {
       siteUrl: '',
@@ -148,6 +135,53 @@ const UrlAnalyzer: React.FC = () => {
     { text: "✅ Applying final optimizations...", progress: 100, time: 8000 }
   ];
 
+  // ========== TOKEN REFRESH HELPER ==========
+  const refreshToken = async (): Promise<string | null> => {
+    try {
+      const currentToken = localStorage.getItem('token');
+      if (!currentToken) return null;
+      
+      const response = await fetch(`${BACKEND_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${currentToken}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      
+      if (!response.ok) {
+        console.log('❌ Token refresh failed:', response.status);
+        return null;
+      }
+      
+      const data = await safeParseJSON(response);
+      if (data.token) {
+        localStorage.setItem('token', data.token);
+        console.log('✅ Token refreshed successfully');
+        return data.token;
+      }
+      return null;
+    } catch (error) {
+      console.error('Token refresh error:', error);
+      return null;
+    }
+  };
+
+  // ========== SAFE JSON PARSING ==========
+  const safeParseJSON = async (response: Response) => {
+    const rawText = await response.text();
+    const cleanText = rawText.replace(/^\uFEFF/, '').trim();
+    if (!cleanText) {
+      throw new Error('Empty response received from server');
+    }
+    try {
+      return JSON.parse(cleanText);
+    } catch (error) {
+      console.error('Failed to parse JSON. Raw response:', rawText);
+      throw new Error('Invalid JSON response from server');
+    }
+  };
+
   // ========== CHECK AUTHENTICATION ==========
   const checkAuthentication = () => {
     const token = localStorage.getItem('token');
@@ -155,7 +189,7 @@ const UrlAnalyzer: React.FC = () => {
     return !!token;
   };
 
-  // ========== CHECK SUBSCRIPTION & TRIAL STATUS ==========
+  // ========== CHECK SUBSCRIPTION STATUS ==========
   const checkSubscriptionStatus = async (): Promise<{ hasSubscription: boolean; trialData?: any }> => {
     try {
       const token = localStorage.getItem('token');
@@ -171,11 +205,35 @@ const UrlAnalyzer: React.FC = () => {
       });
 
       if (!response.ok) {
+        if (response.status === 401) {
+          console.log('🔄 Token expired, attempting refresh...');
+          const newToken = await refreshToken();
+          if (newToken) {
+            const retryResponse = await fetch(`${BACKEND_URL}/api/payment/subscription/status`, {
+              headers: {
+                'Authorization': `Bearer ${newToken}`
+              }
+            });
+            if (retryResponse.ok) {
+              const data = await retryResponse.json();
+              const hasSubscription = data.has_active_subscription === true;
+              setHasActiveSubscription(hasSubscription);
+              return { 
+                hasSubscription, 
+                trialData: data.free_trial || null 
+              };
+            }
+          }
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setHasActiveSubscription(false);
+          return { hasSubscription: false };
+        }
         setHasActiveSubscription(false);
         return { hasSubscription: false };
       }
 
-      const data = await response.json();
+      const data = await safeParseJSON(response);
       const hasSubscription = data.has_active_subscription === true;
       setHasActiveSubscription(hasSubscription);
       
@@ -191,16 +249,7 @@ const UrlAnalyzer: React.FC = () => {
     }
   };
 
-  // ========== CHECK SUBSCRIPTION & TRIAL STATUS HELPER ==========
-  const checkSubscriptionAndTrialStatus = async () => {
-    const result = await checkSubscriptionStatus();
-    if (result.trialData) {
-      setTrialData(result.trialData);
-    }
-    return result;
-  };
-
-  // ========== START FREE TRIAL (UPDATED) ==========
+  // ========== START FREE TRIAL ==========
   const startFreeTrial = async (): Promise<boolean> => {
     try {
       const token = localStorage.getItem('token');
@@ -221,25 +270,19 @@ const UrlAnalyzer: React.FC = () => {
 
       console.log('📥 Free trial response status:', response.status);
 
-      // Get raw response
-      const rawText = await response.text();
-      console.log('📥 Raw free trial response:', rawText);
-
-      // Parse JSON safely
-      let data;
-      try {
-        const cleanText = rawText.replace(/^\uFEFF/, '').trim();
-        data = JSON.parse(cleanText);
-      } catch (parseError) {
-        console.error('❌ Failed to parse free trial response:', rawText);
-        setError('Invalid response from server. Please try again.');
-        return false;
-      }
-
+      const data = await safeParseJSON(response);
       console.log('📦 Free trial response data:', data);
 
-      // ✅ Check if response indicates success
       if (data.success === true) {
+        if (data.token) {
+          console.log('🔄 Updating token with new one from trial response');
+          localStorage.setItem('token', data.token);
+          
+          if (data.user) {
+            localStorage.setItem('user', JSON.stringify(data.user));
+          }
+        }
+        
         setHasActiveSubscription(true);
         if (data.trialData) {
           setTrialData(data.trialData);
@@ -248,7 +291,14 @@ const UrlAnalyzer: React.FC = () => {
         console.log('✅ Free trial started successfully!');
         return true;
       } else {
-        // ✅ Show specific error message from backend
+        if (data.requires_relogin) {
+          console.log('🔄 Re-login required, redirecting...');
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setShowLoginPrompt(true);
+          return false;
+        }
+        
         const errorMsg = data.message || data.error || 'Failed to start free trial. Please try again.';
         setError(errorMsg);
         console.error('❌ Free trial failed:', errorMsg);
@@ -262,19 +312,13 @@ const UrlAnalyzer: React.FC = () => {
     }
   };
 
-  // ========== SAFE JSON PARSING HELPER ==========
-  const safeParseJSON = async (response: Response) => {
-    const rawText = await response.text();
-    const cleanText = rawText.replace(/^\uFEFF/, '').trim();
-    if (!cleanText) {
-      throw new Error('Empty response received from server');
+  // ========== CHECK SUBSCRIPTION & TRIAL STATUS ==========
+  const checkSubscriptionAndTrialStatus = async () => {
+    const result = await checkSubscriptionStatus();
+    if (result.trialData) {
+      setTrialData(result.trialData);
     }
-    try {
-      return JSON.parse(cleanText);
-    } catch (error) {
-      console.error('Failed to parse JSON. Raw response:', rawText);
-      throw new Error('Invalid JSON response from server');
-    }
+    return result;
   };
 
   // ========== RENDER FREE TRIAL BANNER ==========
@@ -320,7 +364,7 @@ const UrlAnalyzer: React.FC = () => {
           gap: '10px'
         }}>
           <span style={{ color: '#ef4444', fontSize: '14px' }}>
-            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended.Subscribed for Continue with SEOSPS'}
+            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended. Subscribe to continue with SEOSPS'}
           </span>
           <a 
             href="/pricing" 
@@ -471,7 +515,7 @@ const UrlAnalyzer: React.FC = () => {
     </div>
   );
 
-  // ✅ Restore analysis from sessionStorage on component mount
+  // ========== EFFECTS ==========
   useEffect(() => {
     checkAuthentication();
     checkSubscriptionAndTrialStatus();
@@ -547,7 +591,6 @@ const UrlAnalyzer: React.FC = () => {
     }
   }, [location]);
 
-  // Check trial status on mount and every hour
   useEffect(() => {
     const checkTrial = async () => {
       const token = localStorage.getItem('token');
@@ -573,6 +616,7 @@ const UrlAnalyzer: React.FC = () => {
     };
   }, [pollingRef]);
 
+  // ========== HELPER FUNCTIONS ==========
   const validateUrl = (urlString: string): boolean => {
     try {
       const urlPattern = /^(https?:\/\/)?([\da-z.-]+)\.([a-z.]{2,6})([/\w .-]*)*\/?$/;
@@ -616,6 +660,54 @@ const UrlAnalyzer: React.FC = () => {
     };
     
     runStep();
+  };
+
+  // ========== SAVE SCAN TO DATABASE ==========
+  const saveScanToDatabase = async (scanData: {
+    url: string;
+    score: number;
+    issuesFound: number;
+    issuesFixed: number;
+    criticalIssues: number;
+    recommendations: string[];
+    issues: string[];
+    fixedIssues: string[];
+    trafficPotential: string;
+    beforeScore: number;
+  }): Promise<string | null> => {
+    try {
+      const token = getAuthToken();
+      if (!token) {
+        console.log('⚠️ No token found, scan will not be saved to database');
+        return null;
+      }
+
+      console.log('💾 Saving scan to database...');
+      
+      const response = await fetch(`${BACKEND_URL}/api/seo/save-scan`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify(scanData)
+      });
+
+      if (!response.ok) {
+        console.log('⚠️ Failed to save scan:', response.status);
+        return null;
+      }
+
+      const data = await safeParseJSON(response);
+      console.log('✅ Scan saved successfully:', data);
+      
+      // Return the scan ID from the response
+      return data.data?.id || data.id || null;
+      
+    } catch (error) {
+      console.error('❌ Error saving scan:', error);
+      return null;
+    }
   };
 
   // ========== ANALYZE WEBSITE ==========
@@ -758,7 +850,14 @@ const UrlAnalyzer: React.FC = () => {
       }
     }
     
-    const scanId = result.scanId || result.automationId || result.id || `scan_${Date.now()}`;
+    // ✅ FIX: Use a REAL scan ID if available, otherwise generate one
+    let scanId = result.scanId || result.automationId || result.id;
+    
+    // If no real scan ID, generate a temporary one
+    if (!scanId) {
+      scanId = `scan_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+      console.log('⚠️ No scan ID from backend, generated temporary:', scanId);
+    }
     
     const analysis: AnalysisResult = {
       url: analyzedUrl,
@@ -816,6 +915,44 @@ const UrlAnalyzer: React.FC = () => {
     
     setShowAnalysis(true);
     setIsAnalyzing(false);
+    
+    // ✅ CRITICAL FIX: Save scan to database if user is authenticated
+    const token = getAuthToken();
+    if (token) {
+      console.log('💾 Attempting to save scan to database with ID:', scanId);
+      
+      // Save the scan to database so it can be used for guide generation
+      saveScanToDatabase({
+        url: analyzedUrl,
+        score: analysis.initialScore || 50,
+        issuesFound: actualIssues.length,
+        issuesFixed: 0,
+        criticalIssues: actualIssues.filter(i => i.includes('❌') || i.includes('Critical')).length,
+        recommendations: result.recommendations || [],
+        issues: actualIssues,
+        fixedIssues: [],
+        trafficPotential: 'Medium',
+        beforeScore: 50
+      }).then((savedScanId) => {
+        if (savedScanId) {
+          console.log('✅ Scan saved to database with ID:', savedScanId);
+          // Update the analysis result with the real scan ID
+          setAnalysisResult(prev => prev ? { ...prev, scanId: savedScanId } : null);
+          // Also update the pending data
+          sessionStorage.setItem('pendingAnalysis', JSON.stringify({
+            result: { ...analysis, scanId: savedScanId },
+            aiAnalysis: parsedAIAnalysis,
+            url: analyzedUrl,
+            scanId: savedScanId,
+            timestamp: Date.now()
+          }));
+        } else {
+          console.log('⚠️ Scan not saved to database - guide may not work');
+        }
+      });
+    } else {
+      console.log('⚠️ User not authenticated - scan not saved to database');
+    }
     
     sessionStorage.setItem('pendingAnalysis', JSON.stringify({
       result: analysis,
@@ -920,6 +1057,129 @@ const UrlAnalyzer: React.FC = () => {
     poll();
   };
 
+  // ========== FIXED: GENERATE AI MANUAL GUIDE ==========
+  const generateAIManualGuide = async (scanId: string, optimizationType: string) => {
+    try {
+      const token = getAuthToken();
+      if (!token) {
+        setShowLoginPrompt(true);
+        return;
+      }
+
+      // ✅ CRITICAL FIX: Validate scanId
+      if (!scanId || scanId.startsWith('scan_') && scanId.includes('_')) {
+        console.log('⚠️ Invalid or temporary scanId detected:', scanId);
+        
+        // Try to get the real scan ID from the analysis result
+        if (analysisResult?.scanId && !analysisResult.scanId.startsWith('scan_')) {
+          scanId = analysisResult.scanId;
+          console.log('✅ Using real scanId from analysisResult:', scanId);
+        } else {
+          // Show error to user
+          setError('⚠️ Please run a new scan to generate an AI Manual Guide. The current scan was not saved to the database.');
+          setIsFixing(false);
+          return;
+        }
+      }
+
+      setIsFixing(true);
+      startFixingProgress();
+
+      console.log('📋 Generating AI guide for scanId:', scanId);
+      console.log('📋 URL:', analysisResult?.url);
+      console.log('📋 Issues:', analysisResult?.issues);
+      console.log('📋 Score:', analysisResult?.initialScore);
+
+      const response = await fetch(`${BACKEND_URL}/api/seo/generate-guide`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          scanId: scanId,
+          optimizationType: optimizationType,
+          url: analysisResult?.url || '',
+          issues: analysisResult?.issues || [],
+          score: analysisResult?.initialScore || 0
+        })
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to generate AI guide');
+      }
+
+      const data = await response.json();
+      console.log('📦 AI Guide API Response:', data);
+
+      // Extract guide data from response
+      let guideDataToPass = data.guideData || data.data || data;
+      
+      // If the response has recommendations directly, use that
+      if (data.recommendations && !guideDataToPass.recommendations) {
+        guideDataToPass = {
+          recommendations: data.recommendations,
+          estimatedTimeline: data.estimatedTimeline || '2-4 weeks',
+          effortLevel: data.effortLevel || 'Medium',
+          guideSource: data.guideSource || 'manual',
+          generatedAt: data.generatedAt || new Date().toISOString(),
+          scanId: scanId
+        };
+      }
+
+      // ✅ FIX: Ensure guide data has recommendations even if empty
+      if (!guideDataToPass.recommendations || guideDataToPass.recommendations.length === 0) {
+        console.warn('⚠️ No recommendations in guide data, using fallback');
+        guideDataToPass = {
+          recommendations: [
+            {
+              title: '✅ Your Website is Already Optimized!',
+              description: 'No critical SEO issues found. Keep monitoring your website regularly for best results.',
+              priority: 'Low',
+              actionItems: [
+                '📊 Continue monitoring your website regularly',
+                '🔍 Check keyword rankings monthly',
+                '📝 Update content periodically',
+                '🔗 Build quality backlinks',
+                '📈 Track organic traffic growth',
+                '🔄 Run monthly SEO scans to catch new issues'
+              ],
+              source: 'manual-fallback'
+            }
+          ],
+          estimatedTimeline: '2-4 weeks',
+          effortLevel: 'Medium',
+          guideSource: 'manual-fallback',
+          generatedAt: new Date().toISOString(),
+          scanId: scanId
+        };
+      }
+
+      console.log('📋 Final guide data to pass to dashboard:', guideDataToPass);
+
+      // ✅ Navigate to dashboard with guide data
+      navigate('/dashboard', { 
+        state: { 
+          guideData: guideDataToPass,
+          scanId: scanId,
+          url: analysisResult?.url || '',
+          guideGenerated: true,
+          guideSource: guideDataToPass.guideSource || 'manual',
+          fromAnalyzer: true
+        } 
+      });
+
+      setIsFixing(false);
+      setShowFixTypeSelector(false);
+
+    } catch (error) {
+      console.error('Error generating AI guide:', error);
+      setError(error instanceof Error ? error.message : 'Failed to generate AI manual guide');
+      setIsFixing(false);
+    }
+  };
+
   // ========== HANDLE FIX REQUEST ==========
   const handleFixRequest = async (optimizationType: string = 'seo', fixType?: 'auto_fix' | 'ai_guide') => {
     if (!analysisResult || !analysisResult.scanId) {
@@ -943,23 +1203,36 @@ const UrlAnalyzer: React.FC = () => {
 
       setIsAuthenticated(true);
 
-      // ✅ Check subscription/trial status
       console.log('🔍 Checking subscription/trial status...');
       const status = await checkSubscriptionStatus();
       console.log('📊 Subscription status:', status);
       
-      // ✅ If no active subscription and no active trial, start free trial
       if (!status.hasSubscription && (!status.trialData || status.trialData.is_expired || status.trialData.free_trial_used)) {
         console.log('🔄 No active subscription/trial, starting free trial...');
         const trialStarted = await startFreeTrial();
-        if (!trialStarted) {
-          setIsFixingInProgress(false);
-          // Error is already set by startFreeTrial
-          return;
+        
+        if (trialStarted) {
+          console.log('✅ Trial started successfully, refreshing token...');
+          
+          const newToken = localStorage.getItem('token');
+          if (newToken) {
+            const updatedStatus = await checkSubscriptionStatus();
+            if (updatedStatus.hasSubscription || (updatedStatus.trialData && !updatedStatus.trialData.is_expired)) {
+              setHasActiveSubscription(true);
+              if (updatedStatus.trialData) {
+                setTrialData(updatedStatus.trialData);
+              }
+              setShowFixTypeSelector(true);
+              setIsFixingInProgress(false);
+              return;
+            }
+          }
         }
+        
+        setIsFixingInProgress(false);
+        return;
       }
       
-      // ✅ Check again after trial start
       const updatedStatus = await checkSubscriptionStatus();
       if (!updatedStatus.hasSubscription && (!updatedStatus.trialData || updatedStatus.trialData.is_expired || updatedStatus.trialData.free_trial_used)) {
         setError('Trial expired. Please subscribe to continue.');
@@ -968,21 +1241,20 @@ const UrlAnalyzer: React.FC = () => {
         return;
       }
       
-      // ✅ Set active subscription for UI
       setHasActiveSubscription(true);
       if (updatedStatus.trialData) {
         setTrialData(updatedStatus.trialData);
       }
       
-      // ✅ Show fix type selector
       setShowFixTypeSelector(true);
       
+      // ========== CRITICAL: Handle AI Guide ==========
       if (fixTypeToUse === 'ai_guide') {
+        console.log('📋 Generating AI Manual Guide...');
         await generateAIManualGuide(analysisResult.scanId, optimizationType);
         return;
       }
       
-      // ✅ For auto-fix, show credential modal
       setShowCredentialModal(true);
       
     } catch (error) {
@@ -990,57 +1262,6 @@ const UrlAnalyzer: React.FC = () => {
       setError(error instanceof Error ? error.message : 'Failed to process fix request');
     } finally {
       setIsFixingInProgress(false);
-    }
-  };
-
-  // ========== GENERATE AI MANUAL GUIDE ==========
-  const generateAIManualGuide = async (scanId: string, optimizationType: string) => {
-    try {
-      const token = getAuthToken();
-      if (!token) {
-        setShowLoginPrompt(true);
-        return;
-      }
-
-      setIsFixing(true);
-      startFixingProgress();
-
-      const response = await fetch(`${BACKEND_URL}/api/seo/generate-guide`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          scanId: scanId,
-          optimizationType: optimizationType,
-          url: analysisResult?.url
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to generate AI guide');
-      }
-
-      const data = await safeParseJSON(response);
-      console.log('📦 AI Guide generated:', data);
-
-      navigate('/dashboard', { 
-        state: { 
-          guideGenerated: true,
-          guideData: data.guideData || data,
-          scanId: scanId,
-          url: analysisResult?.url
-        } 
-      });
-
-      setIsFixing(false);
-      setShowFixTypeSelector(false);
-
-    } catch (error) {
-      console.error('Error generating AI guide:', error);
-      setError(error instanceof Error ? error.message : 'Failed to generate AI manual guide');
-      setIsFixing(false);
     }
   };
 
@@ -1347,6 +1568,7 @@ const UrlAnalyzer: React.FC = () => {
     poll();
   };
 
+  // ========== PROGRESS BAR ==========
   const ProgressBar = ({ progress, stepText, color }: { progress: number; stepText: string; color: string }) => (
     <div style={{ marginTop: '20px', width: '100%' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
@@ -1545,7 +1767,6 @@ const UrlAnalyzer: React.FC = () => {
       color: '#f59e0b',
       marginTop: '4px'
     },
-    // ===== CREDENTIAL INPUT STYLES =====
     credentialInput: {
       width: '100%',
       padding: '12px',
@@ -1614,8 +1835,6 @@ const UrlAnalyzer: React.FC = () => {
   };
 
   // ===== CREDENTIAL INPUT COMPONENTS =====
-
-  // ===== CUSTOM WEBSITE CREDENTIALS (FTP/SFTP) =====
   const renderCustomWebsiteCredentials = () => (
     <>
       <div style={{
@@ -1642,16 +1861,7 @@ const UrlAnalyzer: React.FC = () => {
           ...credentials,
           custom: { ...credentials.custom, host: e.target.value }
         })}
-        style={{
-          width: '100%',
-          padding: '12px',
-          marginBottom: '12px',
-          background: 'rgba(255,255,255,0.05)',
-          border: '1px solid rgba(255,255,255,0.1)',
-          borderRadius: '8px',
-          color: 'white',
-          fontSize: '14px'
-        }}
+        style={styles.credentialInput}
       />
       
       <input
@@ -1662,16 +1872,7 @@ const UrlAnalyzer: React.FC = () => {
           ...credentials,
           custom: { ...credentials.custom, username: e.target.value }
         })}
-        style={{
-          width: '100%',
-          padding: '12px',
-          marginBottom: '12px',
-          background: 'rgba(255,255,255,0.05)',
-          border: '1px solid rgba(255,255,255,0.1)',
-          borderRadius: '8px',
-          color: 'white',
-          fontSize: '14px'
-        }}
+        style={styles.credentialInput}
       />
       
       <input
@@ -1682,16 +1883,7 @@ const UrlAnalyzer: React.FC = () => {
           ...credentials,
           custom: { ...credentials.custom, password: e.target.value }
         })}
-        style={{
-          width: '100%',
-          padding: '12px',
-          marginBottom: '12px',
-          background: 'rgba(255,255,255,0.05)',
-          border: '1px solid rgba(255,255,255,0.1)',
-          borderRadius: '8px',
-          color: 'white',
-          fontSize: '14px'
-        }}
+        style={styles.credentialInput}
       />
       
       <div style={{ display: 'flex', gap: '10px' }}>
@@ -1736,13 +1928,12 @@ const UrlAnalyzer: React.FC = () => {
         />
       </div>
       
-      <p style={{ color: '#64748b', fontSize: '12px', marginTop: '10px', textAlign: 'center' }}>
+      <p style={styles.credentialSecureNote}>
         🔒 Credentials are encrypted and stored securely. We only use them to fix your SEO issues.
       </p>
     </>
   );
 
-  // ===== WORDPRESS CREDENTIALS =====
   const renderWordPressCredentials = () => (
     <>
       <input
@@ -1791,7 +1982,6 @@ const UrlAnalyzer: React.FC = () => {
     </>
   );
 
-  // ===== SHOPIFY CREDENTIALS =====
   const renderShopifyCredentials = () => (
     <>
       <input
@@ -2352,11 +2542,9 @@ const UrlAnalyzer: React.FC = () => {
         
         {selectedFixType === 'auto_fix' && (
           <>
-            {/* ===== CONDITIONAL CREDENTIAL RENDERING ===== */}
             {analysisResult?.platform === 'wordpress' && renderWordPressCredentials()}
             {analysisResult?.platform === 'shopify' && renderShopifyCredentials()}
             {analysisResult?.platform === 'custom' && renderCustomWebsiteCredentials()}
-            
             {!analysisResult?.platform && renderCustomWebsiteCredentials()}
           </>
         )}
@@ -2564,7 +2752,7 @@ const UrlAnalyzer: React.FC = () => {
           </div>
         ) : (
           <div style={{ marginTop: '8px', padding: '4px 16px', background: 'rgba(245,158,11,0.15)', borderRadius: '20px', display: 'inline-block' }}>
-            <span style={{ color: '#f59e0b', fontSize: '13px' }}>FREE ANALYSIS</span>
+            <span style={{ color: '#f59e0b', fontSize: '13px' }}>7 Days FREE Trial</span>
           </div>
         )}
       </div>

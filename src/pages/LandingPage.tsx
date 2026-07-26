@@ -190,7 +190,7 @@ const LandingPage: React.FC = () => {
   const pricingPlans = [
     {
       name: 'Starter',
-      price: '$29',
+      price: '$19',
       period: '/month',
       description: 'Perfect for small websites',
       features: [
