@@ -197,7 +197,7 @@ const LandingPage: React.FC = () => {
         { text: '1 Website', included: true },
         { text: 'AI automation', included: true },
         { text: 'optimization issues fixes by AI ', included: true },
-        { text: 'Weekly monitoring', included: true },
+        { text: '24/7 Real-time monitoring', included: true },
         { text: 'Traffic Increases by 25%', included: true },
         { text: 'Team collaboration', included: true },
         { text: 'Include All AI features with SEO,AIO,AEO,GEO', included: true }
@@ -213,7 +213,7 @@ const LandingPage: React.FC = () => {
         { text: '10 Websites', included: true },
         { text: 'Advanced automation', included: true },
         { text: 'optimization issues fixes by AI ', included: true },
-        { text: 'Daily monitoring', included: true },
+        { text: '24/7 Real-time monitoring', included: true },
         { text: 'Traffic Increases by 50%', included: true },
         { text: 'Team collaboration (5 users)', included: true },
         { text: 'Include All AI features with SEO,AIO,AEO,GEO', included: true }
@@ -229,7 +229,7 @@ const LandingPage: React.FC = () => {
         { text: '25 Websites', included: true },
         { text: 'Premium AI automation', included: true },
         { text: 'optimization issues fixes By AI', included: true },
-        { text: 'Real-time monitoring', included: true },
+        { text: '24/7 Real-time monitoring', included: true },
         { text: 'Traffic Increases by 75%', included: true },
         { text: 'Team collaboration (10+ users)', included: true },
         { text: 'Include All AI features with SEO,AIO,AEO,GEO', included: true }
