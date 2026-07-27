@@ -34,7 +34,7 @@ const Payment: React.FC = () => {
   const [pageLoading, setPageLoading] = useState(true);
   
   // ✅ CHANGE THIS to your local backend URL for testing
-  const API_BASE_URL = 'https://ai-seo-backend-odm5.onrender.com'; 
+  const API_BASE_URL = 'https://ai-seo-backend-4e7z.onrender.com'; 
   
   // Helper function to map frontend plan names to backend plan names
   const getBackendPlanName = (frontendPlan: string): string => {
