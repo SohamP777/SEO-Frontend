@@ -71,7 +71,7 @@ interface FixRequest {
   fixType?: 'auto_fix' | 'ai_guide';
 }
 
-const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-n879.onrender.com';
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-odm5.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
