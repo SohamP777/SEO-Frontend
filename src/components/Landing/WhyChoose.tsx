@@ -9,19 +9,19 @@ const WhyChoose: React.FC<WhyChooseProps> = ({ onSignup }) => {
     {
       icon: '💰',
       title: 'E-commerce Store',
-      description: '$149 → $25,000/month revenue increase. Automated fixes solved 45+ SEO, AEO, GEO & AIO issues in 48 hours.',
+      description: '$99 → $25,000/month revenue increase. Automated fixes solved 45+ SEO, AEO, GEO & AIO issues in 48 hours.',
       highlight: 'SEO, AEO, GEO & AIO'
     },
     {
       icon: '🏢',
       title: 'Marketing Agency',
-      description: '$299 → 10x more clients served. White-label automation for SEO, AEO, GEO & AIO lets them scale without hiring.',
+      description: '$199 → 10x more clients served. White-label automation for SEO, AEO, GEO & AIO lets them scale without hiring.',
       highlight: 'All-in-One Automation'
     },
     {
       icon: '🚀',
       title: 'SaaS Startup',
-      description: '$49 → 15,000 organic visitors/month. AI fixed technical SEO, added FAQ schema, implemented semantic markup, and optimized content for AI.',
+      description: '$19 → 15,000 organic visitors/month. AI fixed technical SEO, added FAQ schema, implemented semantic markup, and optimized content for AI.',
       highlight: 'Complete Optimization'
     }
   ];
@@ -72,7 +72,7 @@ const WhyChoose: React.FC<WhyChooseProps> = ({ onSignup }) => {
 
       {/* Value Headlines */}
       <section style={styles.valueHeadlines}>
-        <h3 style={styles.valueHeadline}>Stop Paying $99 for Reports, Invest $149 in Results</h3>
+        <h3 style={styles.valueHeadline}>Stop Paying $99 for Reports, Invest $19 in Results</h3>
         <h4 style={styles.valueHeadlineLarge}>
           SEO • AEO • GEO • AIO Automation That Pays for Itself in 2 Days
         </h4>

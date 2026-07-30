@@ -2092,7 +2092,7 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 Fix My AEO Issues'}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY AEO '}
               </button>
             ) : (
               <div>
@@ -2188,7 +2188,7 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 Fix My GEO Issues'}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY GEO'}
               </button>
             ) : (
               <div>
@@ -2284,7 +2284,7 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 Fix My AIO Issues'}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY AIO'}
               </button>
             ) : (
               <div>
@@ -2298,7 +2298,7 @@ const UrlAnalyzer: React.FC = () => {
                   Fix {aioData.issues.length} AIO Issues
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Sign up/login to start your 7-day free trial and fix all issues
+                  🔒 Sign up/login to start your 7-day free trial and start boosting your Ranking & Traffic
                 </p>
               </div>
             )}
@@ -2434,7 +2434,7 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 Fix My SEO Issues'}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY SEO '}
               </button>
             ) : (
               <div>
@@ -2448,7 +2448,7 @@ const UrlAnalyzer: React.FC = () => {
                    Fix {analysisResult.issueCount} SEO Issues
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Sign up/login to start your 7-day free trial and fix all issues
+                  🔒 Sign up/login to start your 7-day free trial and Boost your ranking and traffic 
                 </p>
               </div>
             )}
@@ -2737,7 +2737,7 @@ const UrlAnalyzer: React.FC = () => {
     <div style={{ maxWidth: '900px', margin: '0 auto', padding: '20px' }}>
       <div style={{ textAlign: 'center', marginBottom: '30px' }}>
         <h2 style={{ fontSize: '32px', marginBottom: '10px' }}>🔍 AI AUTOMATION</h2>
-        <p style={{ color: '#94a3b8' }}>Analyze and fix SEO issues that affect your website ranking</p>
+        <p style={{ color: '#94a3b8' }}>Analyze and fix issues that affect your website ranking</p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '8px', flexWrap: 'wrap' }}>
           <span style={{ background: 'rgba(30,144,255,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#1e90ff' }}>🔍 SEO</span>
           <span style={{ background: 'rgba(16,185,129,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#10b981' }}>🤖 AEO</span>
