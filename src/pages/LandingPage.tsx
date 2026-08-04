@@ -196,10 +196,10 @@ const LandingPage: React.FC = () => {
       features: [
         { text: '1 Website', included: true },
         { text: 'AI automation', included: true },
-        { text: 'optimization issues fixes by AI ', included: true },
+        { text: 'Unlimited SEO Scans', included: true },
         { text: '24/7 Real-time monitoring', included: true },
-        { text: 'Traffic Increases by 25%', included: true },
-        { text: 'Team collaboration', included: true },
+        { text: 'AI Search Optimization', included: true },
+        { text: 'Schema Generation,AI Visibility Score', included: true },
         { text: 'Include All AI features with SEO,AIO,AEO,GEO', included: true }
       ],
       featured: false
@@ -308,22 +308,21 @@ const LandingPage: React.FC = () => {
           <div className="hero-content">
             <div className="ai-badge">
               <i className="fas fa-rocket"></i>
-              <span>AI-Powered SEO,AEO,GEO,AIO Automation Platform</span>
+              <span>Rank Higher on Google and Get Your Website Ready for AI Search</span>
             </div>
             
             <h1>
-              <span className="gradient-text">Struggling to Rank on Google & AI Platforms?</span><br />
-              "SEOSPS Boost Ranking And Traffic On Your Websites"
+              <span className="gradient-text">Automatically Optimize Your Website for Google, ChatGPT, Gemini, Claude, and Other AI Search Platforms</span><br />
+              "SEOSPS is One Platform to Automate SEO and Improve AI Search Visibility"
             </h1>
             
             <p className="hero-subtitle">
-              Experience the future of SEO With AEO,GEO,AIO All In One Platform With fully automated platform. AI-driven optimizations, 
-              real-time 24/7 monitoring, and 1-click fixes that boost your rankings while you focus on growth.
+              SEOSPS continuously scans your website, detects SEO issues, applies automated fixes, generates structured data, optimizes content for search engines and AI platforms, and monitors your site's performance 24/7.
             </p>
             
             <div className="ai-tagline">
               <i className="fas fa-bolt"></i>
-              <span>Zero Manual Work • Real-Time Results • Guaranteed Improvements</span>
+              <span>Automate SEO • Improve AI Readability • Monitor Performance 24/7</span>
             </div>
             
             <div className="landing-page">
@@ -416,20 +415,20 @@ const LandingPage: React.FC = () => {
             {/* Hero Stats */}
             <div className="hero-stats">
               <div className="hero-stat">
-                <div className="hero-stat-number">45+</div>
-                <div className="hero-stat-text">Issues Fixed Automatically</div>
+                <div className="hero-stat-number">50+</div>
+                <div className="hero-stat-text">Detects SEO issues automatically</div>
               </div>
               <div className="hero-stat">
-                <div className="hero-stat-number">89%</div>
-                <div className="hero-stat-text">Ranking Improvement</div>
+                <div className="hero-stat-number">75%</div>
+                <div className="hero-stat-text">Traffic Increases</div>
+              </div>
+              <div className="hero-stat">
+                <div className="hero-stat-number">24/7</div>
+                <div className="hero-stat-text">Continuously monitors your website</div>
               </div>
               <div className="hero-stat">
                 <div className="hero-stat-number">100%</div>
-                <div className="hero-stat-text">Automated Process</div>
-              </div>
-              <div className="hero-stat">
-                <div className="hero-stat-number">AI</div>
-                <div className="hero-stat-text">Powered Optimization</div>
+                <div className="hero-stat-text">Improves AI readability</div>
               </div>
             </div>
           </div>
@@ -449,8 +448,8 @@ const LandingPage: React.FC = () => {
               <div className="stat-text">Client Satisfaction</div>
             </div>
             <div className="stat-card">
-              <div className="stat-number">72%</div>
-              <div className="stat-text">Traffic Increase</div>
+              <div className="stat-number">100%</div>
+              <div className="stat-text">AI Search Visiblity Increases</div>
             </div>
             <div className="stat-card">
               <div className="stat-number">45s</div>

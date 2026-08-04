@@ -1,5 +1,3 @@
-// UrlAnalyzer.tsx - Complete file with fix for AI Manual Guide
-
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
@@ -71,7 +69,7 @@ interface FixRequest {
   fixType?: 'auto_fix' | 'ai_guide';
 }
 
-const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-4e7z.onrender.com';
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'http://localhost:8080';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
@@ -88,10 +86,8 @@ const UrlAnalyzer: React.FC = () => {
   const [showCredentialModal, setShowCredentialModal] = useState<boolean>(false);
   const [pendingScanId, setPendingScanId] = useState<string | null>(null);
   const [hasActiveSubscription, setHasActiveSubscription] = useState<boolean>(false);
-  const [trialData, setTrialData] = useState<any>(null);
   const [, setIsAuthenticated] = useState<boolean>(false);
   const [showLoginPrompt, setShowLoginPrompt] = useState<boolean>(false);
-  const [pendingFixAction, setPendingFixAction] = useState<{ type: string; fixType?: 'auto_fix' | 'ai_guide' } | null>(null);
   
   const [aiAnalysis, setAIAnalysis] = useState<AIAnalysisData | null>(null);
   const [activeTab, setActiveTab] = useState<'seo' | 'aeo' | 'geo' | 'aio'>('seo');
@@ -190,7 +186,7 @@ const UrlAnalyzer: React.FC = () => {
   };
 
   // ========== CHECK SUBSCRIPTION STATUS ==========
-  const checkSubscriptionStatus = async (): Promise<{ hasSubscription: boolean; trialData?: any }> => {
+  const checkSubscriptionStatus = async (): Promise<{ hasSubscription: boolean }> => {
     try {
       const token = localStorage.getItem('token');
       if (!token) {
@@ -218,10 +214,7 @@ const UrlAnalyzer: React.FC = () => {
               const data = await retryResponse.json();
               const hasSubscription = data.has_active_subscription === true;
               setHasActiveSubscription(hasSubscription);
-              return { 
-                hasSubscription, 
-                trialData: data.free_trial || null 
-              };
+              return { hasSubscription };
             }
           }
           localStorage.removeItem('token');
@@ -237,10 +230,7 @@ const UrlAnalyzer: React.FC = () => {
       const hasSubscription = data.has_active_subscription === true;
       setHasActiveSubscription(hasSubscription);
       
-      return { 
-        hasSubscription, 
-        trialData: data.free_trial || null 
-      };
+      return { hasSubscription };
       
     } catch (error) {
       console.error('Error checking subscription:', error);
@@ -249,276 +239,10 @@ const UrlAnalyzer: React.FC = () => {
     }
   };
 
-  // ========== START FREE TRIAL ==========
-  const startFreeTrial = async (): Promise<boolean> => {
-    try {
-      const token = localStorage.getItem('token');
-      if (!token) {
-        setShowLoginPrompt(true);
-        return false;
-      }
-
-      console.log('🔄 Starting free trial...');
-      
-      const response = await fetch(`${BACKEND_URL}/api/payment/start-free-trial`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        }
-      });
-
-      console.log('📥 Free trial response status:', response.status);
-
-      const data = await safeParseJSON(response);
-      console.log('📦 Free trial response data:', data);
-
-      if (data.success === true) {
-        if (data.token) {
-          console.log('🔄 Updating token with new one from trial response');
-          localStorage.setItem('token', data.token);
-          
-          if (data.user) {
-            localStorage.setItem('user', JSON.stringify(data.user));
-          }
-        }
-        
-        setHasActiveSubscription(true);
-        if (data.trialData) {
-          setTrialData(data.trialData);
-        }
-        setError(null);
-        console.log('✅ Free trial started successfully!');
-        return true;
-      } else {
-        if (data.requires_relogin) {
-          console.log('🔄 Re-login required, redirecting...');
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-          setShowLoginPrompt(true);
-          return false;
-        }
-        
-        const errorMsg = data.message || data.error || 'Failed to start free trial. Please try again.';
-        setError(errorMsg);
-        console.error('❌ Free trial failed:', errorMsg);
-        return false;
-      }
-      
-    } catch (error) {
-      console.error('❌ Error starting free trial:', error);
-      setError(error instanceof Error ? error.message : 'Failed to start free trial. Please try again.');
-      return false;
-    }
-  };
-
-  // ========== CHECK SUBSCRIPTION & TRIAL STATUS ==========
-  const checkSubscriptionAndTrialStatus = async () => {
-    const result = await checkSubscriptionStatus();
-    if (result.trialData) {
-      setTrialData(result.trialData);
-    }
-    return result;
-  };
-
-  // ========== RENDER FREE TRIAL BANNER ==========
-  const renderTrialBanner = () => {
-    if (!trialData) return null;
-    
-    if (hasActiveSubscription) {
-      return (
-        <div style={{
-          background: 'rgba(16,185,129,0.15)',
-          border: '1px solid #10b981',
-          borderRadius: '12px',
-          padding: '12px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px'
-        }}>
-          <span style={{ color: '#10b981', fontSize: '14px' }}>
-            ✅ <strong>Premium Active</strong> - Your subscription is active!
-          </span>
-          <span style={{ color: '#94a3b8', fontSize: '12px' }}>
-            {trialData.plan?.toUpperCase() || 'Professional'}
-          </span>
-        </div>
-      );
-    }
-
-    if (trialData.is_expired || trialData.free_trial_used) {
-      return (
-        <div style={{
-          background: 'rgba(239,68,68,0.15)',
-          border: '1px solid #ef4444',
-          borderRadius: '12px',
-          padding: '12px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px'
-        }}>
-          <span style={{ color: '#ef4444', fontSize: '14px' }}>
-            ⚠️ <strong>Trial Expired</strong> - {trialData.message || 'Your free trial has ended. Subscribe to continue with SEOSPS'}
-          </span>
-          <a 
-            href="/pricing" 
-            style={{
-              background: '#ef4444',
-              color: 'white',
-              padding: '6px 16px',
-              borderRadius: '8px',
-              textDecoration: 'none',
-              fontSize: '14px',
-              fontWeight: '500'
-            }}
-          >
-            Subscribe Now
-          </a>
-        </div>
-      );
-    }
-
-    if (trialData.days_remaining > 0) {
-      const isUrgent = trialData.days_remaining <= 3;
-      const bgColor = isUrgent ? 'rgba(245,158,11,0.15)' : 'rgba(30,144,255,0.15)';
-      const borderColor = isUrgent ? '#f59e0b' : '#1e90ff';
-      const textColor = isUrgent ? '#f59e0b' : '#1e90ff';
-      const buttonBg = isUrgent ? '#f59e0b' : '#1e90ff';
-
-      return (
-        <div style={{
-          background: bgColor,
-          border: `1px solid ${borderColor}`,
-          borderRadius: '12px',
-          padding: '12px 20px',
-          marginBottom: '20px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '10px'
-        }}>
-          <span style={{ color: textColor, fontSize: '14px' }}>
-            {isUrgent ? '⏰' : '🎉'} <strong>Free Trial</strong> - {isUrgent 
-              ? `Only ${trialData.days_remaining} day${trialData.days_remaining > 1 ? 's' : ''} left!` 
-              : `${trialData.days_remaining} days remaining`}
-          </span>
-          <a 
-            href="/pricing" 
-            style={{
-              background: buttonBg,
-              color: 'white',
-              padding: '6px 16px',
-              borderRadius: '8px',
-              textDecoration: 'none',
-              fontSize: '14px',
-              fontWeight: '500'
-            }}
-          >
-            {isUrgent ? 'Subscribe Now' : 'Upgrade'}
-          </a>
-        </div>
-      );
-    }
-
-    return null;
-  };
-
-  // ========== RENDER LOGIN PROMPT MODAL ==========
-  const LoginPromptModal = () => (
-    <div style={{
-      position: 'fixed',
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      background: 'rgba(0,0,0,0.8)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      zIndex: 1001,
-      backdropFilter: 'blur(5px)'
-    }}>
-      <div style={{
-        background: 'linear-gradient(135deg, #1a1a2e, #16213e)',
-        borderRadius: '20px',
-        padding: '40px',
-        maxWidth: '450px',
-        width: '90%',
-        border: '1px solid rgba(30,144,255,0.3)',
-        textAlign: 'center'
-      }}>
-        <div style={{ fontSize: '48px', marginBottom: '15px' }}>🔐</div>
-        <h3 style={{ color: '#1e90ff', marginBottom: '10px' }}>Login Required</h3>
-        <p style={{ color: '#94a3b8', marginBottom: '20px', fontSize: '14px' }}>
-          Please login or sign up to start your 7-day free trial and fix your SEO issues.
-        </p>
-        <div style={{ display: 'flex', gap: '12px', flexDirection: 'column' }}>
-          <button
-            onClick={() => {
-              setShowLoginPrompt(false);
-              sessionStorage.setItem('pendingAnalysis', JSON.stringify({
-                result: analysisResult,
-                aiAnalysis: aiAnalysis,
-                url: url,
-                scanId: analysisResult?.scanId,
-                optimizationType: selectedOptimizationType,
-                fixType: pendingFixAction?.fixType || 'auto_fix',
-                timestamp: Date.now()
-              }));
-              navigate('/login', { 
-                state: { 
-                  from: 'analyzer',
-                  scanId: analysisResult?.scanId,
-                  url: url,
-                  returnTo: '/analyzer'
-                } 
-              });
-            }}
-            style={{
-              width: '100%',
-              padding: '14px',
-              background: 'linear-gradient(135deg, #1e90ff, #3b82f6)',
-              border: 'none',
-              borderRadius: '10px',
-              color: 'white',
-              fontWeight: 'bold',
-              fontSize: '16px',
-              cursor: 'pointer'
-            }}
-          >
-            Login / Sign Up
-          </button>
-          <button
-            onClick={() => setShowLoginPrompt(false)}
-            style={{
-              width: '100%',
-              padding: '14px',
-              background: 'transparent',
-              border: '1px solid rgba(255,255,255,0.2)',
-              borderRadius: '10px',
-              color: '#94a3b8',
-              cursor: 'pointer',
-              fontSize: '14px'
-            }}
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-
   // ========== EFFECTS ==========
   useEffect(() => {
     checkAuthentication();
-    checkSubscriptionAndTrialStatus();
+    checkSubscriptionStatus();
 
     const pending = sessionStorage.getItem('pendingAnalysis');
     if (pending && !analysisResult && !isAnalyzing) {
@@ -592,21 +316,18 @@ const UrlAnalyzer: React.FC = () => {
   }, [location]);
 
   useEffect(() => {
-    const checkTrial = async () => {
+    const checkSubscription = async () => {
       const token = localStorage.getItem('token');
       if (token) {
         setIsAuthenticated(true);
-        const result = await checkSubscriptionStatus();
-        if (result.trialData) {
-          setTrialData(result.trialData);
-        }
+        await checkSubscriptionStatus();
       } else {
         setIsAuthenticated(false);
       }
     };
     
-    checkTrial();
-    const interval = setInterval(checkTrial, 3600000);
+    checkSubscription();
+    const interval = setInterval(checkSubscription, 3600000);
     return () => clearInterval(interval);
   }, []);
 
@@ -701,7 +422,6 @@ const UrlAnalyzer: React.FC = () => {
       const data = await safeParseJSON(response);
       console.log('✅ Scan saved successfully:', data);
       
-      // Return the scan ID from the response
       return data.data?.id || data.id || null;
       
     } catch (error) {
@@ -850,10 +570,8 @@ const UrlAnalyzer: React.FC = () => {
       }
     }
     
-    // ✅ FIX: Use a REAL scan ID if available, otherwise generate one
     let scanId = result.scanId || result.automationId || result.id;
     
-    // If no real scan ID, generate a temporary one
     if (!scanId) {
       scanId = `scan_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
       console.log('⚠️ No scan ID from backend, generated temporary:', scanId);
@@ -916,12 +634,10 @@ const UrlAnalyzer: React.FC = () => {
     setShowAnalysis(true);
     setIsAnalyzing(false);
     
-    // ✅ CRITICAL FIX: Save scan to database if user is authenticated
     const token = getAuthToken();
     if (token) {
       console.log('💾 Attempting to save scan to database with ID:', scanId);
       
-      // Save the scan to database so it can be used for guide generation
       saveScanToDatabase({
         url: analyzedUrl,
         score: analysis.initialScore || 50,
@@ -936,9 +652,7 @@ const UrlAnalyzer: React.FC = () => {
       }).then((savedScanId) => {
         if (savedScanId) {
           console.log('✅ Scan saved to database with ID:', savedScanId);
-          // Update the analysis result with the real scan ID
           setAnalysisResult(prev => prev ? { ...prev, scanId: savedScanId } : null);
-          // Also update the pending data
           sessionStorage.setItem('pendingAnalysis', JSON.stringify({
             result: { ...analysis, scanId: savedScanId },
             aiAnalysis: parsedAIAnalysis,
@@ -1057,7 +771,7 @@ const UrlAnalyzer: React.FC = () => {
     poll();
   };
 
-  // ========== FIXED: GENERATE AI MANUAL GUIDE ==========
+  // ========== GENERATE AI MANUAL GUIDE ==========
   const generateAIManualGuide = async (scanId: string, optimizationType: string) => {
     try {
       const token = getAuthToken();
@@ -1066,16 +780,13 @@ const UrlAnalyzer: React.FC = () => {
         return;
       }
 
-      // ✅ CRITICAL FIX: Validate scanId
       if (!scanId || scanId.startsWith('scan_') && scanId.includes('_')) {
         console.log('⚠️ Invalid or temporary scanId detected:', scanId);
         
-        // Try to get the real scan ID from the analysis result
         if (analysisResult?.scanId && !analysisResult.scanId.startsWith('scan_')) {
           scanId = analysisResult.scanId;
           console.log('✅ Using real scanId from analysisResult:', scanId);
         } else {
-          // Show error to user
           setError('⚠️ Please run a new scan to generate an AI Manual Guide. The current scan was not saved to the database.');
           setIsFixing(false);
           return;
@@ -1113,10 +824,8 @@ const UrlAnalyzer: React.FC = () => {
       const data = await response.json();
       console.log('📦 AI Guide API Response:', data);
 
-      // Extract guide data from response
       let guideDataToPass = data.guideData || data.data || data;
       
-      // If the response has recommendations directly, use that
       if (data.recommendations && !guideDataToPass.recommendations) {
         guideDataToPass = {
           recommendations: data.recommendations,
@@ -1128,7 +837,6 @@ const UrlAnalyzer: React.FC = () => {
         };
       }
 
-      // ✅ FIX: Ensure guide data has recommendations even if empty
       if (!guideDataToPass.recommendations || guideDataToPass.recommendations.length === 0) {
         console.warn('⚠️ No recommendations in guide data, using fallback');
         guideDataToPass = {
@@ -1158,7 +866,6 @@ const UrlAnalyzer: React.FC = () => {
 
       console.log('📋 Final guide data to pass to dashboard:', guideDataToPass);
 
-      // ✅ Navigate to dashboard with guide data
       navigate('/dashboard', { 
         state: { 
           guideData: guideDataToPass,
@@ -1191,81 +898,101 @@ const UrlAnalyzer: React.FC = () => {
     setIsFixingInProgress(true);
     
     const fixTypeToUse = fixType || selectedFixType;
-    setPendingFixAction({ type: optimizationType, fixType: fixTypeToUse });
     
     try {
       const token = getAuthToken();
       if (!token) {
-        setShowLoginPrompt(true);
-        setIsFixingInProgress(false);
-        return;
-      }
-
-      setIsAuthenticated(true);
-
-      console.log('🔍 Checking subscription/trial status...');
-      const status = await checkSubscriptionStatus();
-      console.log('📊 Subscription status:', status);
-      
-      if (!status.hasSubscription && (!status.trialData || status.trialData.is_expired || status.trialData.free_trial_used)) {
-        console.log('🔄 No active subscription/trial, starting free trial...');
-        const trialStarted = await startFreeTrial();
+        sessionStorage.setItem('pendingAnalysis', JSON.stringify({
+          result: analysisResult,
+          aiAnalysis: aiAnalysis,
+          url: url,
+          scanId: analysisResult.scanId,
+          optimizationType: optimizationType,
+          fixType: fixTypeToUse,
+          timestamp: Date.now()
+        }));
         
-        if (trialStarted) {
-          console.log('✅ Trial started successfully, refreshing token...');
-          
-          const newToken = localStorage.getItem('token');
-          if (newToken) {
-            const updatedStatus = await checkSubscriptionStatus();
-            if (updatedStatus.hasSubscription || (updatedStatus.trialData && !updatedStatus.trialData.is_expired)) {
-              setHasActiveSubscription(true);
-              if (updatedStatus.trialData) {
-                setTrialData(updatedStatus.trialData);
-              }
-              setShowFixTypeSelector(true);
-              setIsFixingInProgress(false);
-              return;
-            }
+        navigate('/', { 
+          state: { 
+            scrollToPricing: true,
+            from: 'analyzer',
+            scanId: analysisResult.scanId,
+            url: url,
+            platform: analysisResult.platform,
+            issueCount: analysisResult.issueCount,
+            optimizationType: optimizationType,
+            fixType: fixTypeToUse
           }
-        }
+        });
+        return;
+      }
+      
+      const hasSubscription = await checkSubscriptionStatus();
+      
+      if (!hasSubscription) {
+        sessionStorage.setItem('pendingAnalysis', JSON.stringify({
+          result: analysisResult,
+          aiAnalysis: aiAnalysis,
+          url: url,
+          scanId: analysisResult.scanId,
+          optimizationType: optimizationType,
+          fixType: fixTypeToUse,
+          timestamp: Date.now()
+        }));
         
-        setIsFixingInProgress(false);
+        navigate('/', { 
+          state: { 
+            scrollToPricing: true,
+            from: 'analyzer',
+            scanId: analysisResult.scanId,
+            url: url,
+            platform: analysisResult.platform,
+            issueCount: analysisResult.issueCount,
+            optimizationType: optimizationType,
+            fixType: fixTypeToUse
+          }
+        });
         return;
-      }
-      
-      const updatedStatus = await checkSubscriptionStatus();
-      if (!updatedStatus.hasSubscription && (!updatedStatus.trialData || updatedStatus.trialData.is_expired || updatedStatus.trialData.free_trial_used)) {
-        setError('Trial expired. Please subscribe to continue.');
-        setIsFixingInProgress(false);
-        navigate('/pricing');
-        return;
-      }
-      
-      setHasActiveSubscription(true);
-      if (updatedStatus.trialData) {
-        setTrialData(updatedStatus.trialData);
       }
       
       setShowFixTypeSelector(true);
       
-      // ========== CRITICAL: Handle AI Guide ==========
       if (fixTypeToUse === 'ai_guide') {
-        console.log('📋 Generating AI Manual Guide...');
-        await generateAIManualGuide(analysisResult.scanId, optimizationType);
-        return;
-      }
+  await generateAIManualGuide(analysisResult.scanId, optimizationType);
+  return;
+}
       
       setShowCredentialModal(true);
       
     } catch (error) {
-      console.error('❌ Error in fix request:', error);
-      setError(error instanceof Error ? error.message : 'Failed to process fix request');
+      console.error('Error checking subscription:', error);
+      sessionStorage.setItem('pendingAnalysis', JSON.stringify({
+        result: analysisResult,
+        aiAnalysis: aiAnalysis,
+        url: url,
+        scanId: analysisResult.scanId,
+        optimizationType: optimizationType,
+        fixType: fixTypeToUse,
+        timestamp: Date.now()
+      }));
+      
+      navigate('/', { 
+        state: { 
+          scrollToPricing: true,
+          from: 'analyzer',
+          scanId: analysisResult.scanId,
+          url: url,
+          platform: analysisResult.platform,
+          issueCount: analysisResult.issueCount,
+          optimizationType: optimizationType,
+          fixType: fixTypeToUse
+        }
+      });
     } finally {
       setIsFixingInProgress(false);
     }
   };
 
-  // ========== START FIX WITH CREDENTIALS ==========
   const startFixWithCredentials = async () => {
     setShowCredentialModal(false);
     
@@ -1277,9 +1004,9 @@ const UrlAnalyzer: React.FC = () => {
     }
     
     if (selectedFixType === 'ai_guide') {
-      await generateAIManualGuide(scanIdToUse, selectedOptimizationType);
-      return;
-    }
+  await generateAIManualGuide(scanIdToUse, selectedOptimizationType);
+  return;
+}
     
     if (analysisResult?.platform === 'wordpress') {
       if (!credentials.wordpress.siteUrl || !credentials.wordpress.username || !credentials.wordpress.password) {
@@ -1295,7 +1022,7 @@ const UrlAnalyzer: React.FC = () => {
       }
     } else if (analysisResult?.platform === 'custom') {
       if (!credentials.custom.host || !credentials.custom.username || !credentials.custom.password) {
-        setError('Please enter all FTP/SFTP credentials (Host, Username, Password)');
+        setError('Please enter all website credentials');
         setShowCredentialModal(true);
         return;
       }
@@ -1585,6 +1312,95 @@ const UrlAnalyzer: React.FC = () => {
     navigate('/dashboard');
   };
 
+  // ========== LOGIN PROMPT MODAL ==========
+  const LoginPromptModal = () => (
+    <div style={{
+      position: 'fixed',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      background: 'rgba(0,0,0,0.8)',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: 1000,
+      backdropFilter: 'blur(5px)'
+    }}>
+      <div style={{
+        background: 'linear-gradient(135deg, #1a1a2e, #16213e)',
+        borderRadius: '20px',
+        padding: '40px',
+        maxWidth: '400px',
+        width: '90%',
+        border: '1px solid rgba(30,144,255,0.3)',
+        textAlign: 'center'
+      }}>
+        <div style={{ fontSize: '48px', marginBottom: '20px' }}>🔒</div>
+        <h3 style={{ color: '#1e90ff', marginBottom: '15px' }}>Login Required</h3>
+        <p style={{ color: '#94a3b8', marginBottom: '25px' }}>
+          Please login to your account to start fixing SEO issues automatically.
+        </p>
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <button
+            onClick={() => {
+              setShowLoginPrompt(false);
+              navigate('/login', { 
+                state: { 
+                  from: 'analyzer',
+                  scanId: analysisResult?.scanId,
+                  url: url
+                } 
+              });
+            }}
+            style={{
+              flex: 1,
+              padding: '12px',
+              background: 'linear-gradient(135deg, #1e90ff, #3b82f6)',
+              border: 'none',
+              borderRadius: '8px',
+              color: 'white',
+              fontWeight: 'bold',
+              cursor: 'pointer'
+            }}
+          >
+            Login
+          </button>
+          <button
+            onClick={() => {
+              setShowLoginPrompt(false);
+              navigate('/signup');
+            }}
+            style={{
+              flex: 1,
+              padding: '12px',
+              background: 'transparent',
+              border: '1px solid rgba(255,255,255,0.2)',
+              borderRadius: '8px',
+              color: '#94a3b8',
+              cursor: 'pointer'
+            }}
+          >
+            Sign Up
+          </button>
+        </div>
+        <button
+          onClick={() => setShowLoginPrompt(false)}
+          style={{
+            marginTop: '15px',
+            background: 'none',
+            border: 'none',
+            color: '#64748b',
+            cursor: 'pointer',
+            fontSize: '14px'
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+
   // ========== STYLES ==========
   const styles: { [key: string]: React.CSSProperties } = {
     tabsContainer: {
@@ -1704,24 +1520,6 @@ const UrlAnalyzer: React.FC = () => {
       opacity: 0.6,
       cursor: 'not-allowed'
     },
-    subscribeBadge: {
-      display: 'inline-block',
-      padding: '2px 12px',
-      background: 'rgba(245,158,11,0.15)',
-      borderRadius: '20px',
-      fontSize: '12px',
-      color: '#f59e0b',
-      marginLeft: '8px'
-    },
-    activeBadge: {
-      display: 'inline-block',
-      padding: '2px 12px',
-      background: 'rgba(16,185,129,0.15)',
-      borderRadius: '20px',
-      fontSize: '12px',
-      color: '#10b981',
-      marginLeft: '8px'
-    },
     fixTypeSelector: {
       display: 'flex',
       gap: '12px',
@@ -1816,7 +1614,7 @@ const UrlAnalyzer: React.FC = () => {
           <span style={styles.fixTypeLabel}>🔧 Auto-Fix</span>
           <span style={styles.fixTypeDesc}>Automatically fix issues with credentials</span>
           <span style={{ fontSize: '10px', color: '#10b981', display: 'block', marginTop: '4px' }}>
-            {trialData?.days_remaining > 0 ? `✅ ${trialData.days_remaining} days left` : '✅ Active'}
+            ✅ Active
           </span>
         </div>
         <div 
@@ -2031,25 +1829,43 @@ const UrlAnalyzer: React.FC = () => {
     const hasIssues = aeoData.issues && aeoData.issues.length > 0 && 
       !aeoData.issues[0]?.includes('No AEO data available');
     
+    const criticalIssues = aeoData.issues?.filter((i: string) => 
+      i.includes('❌') || i.includes('Critical') || i.includes('High')
+    ).length || 0;
+    
+    const estimatedFixTime = hasIssues ? Math.min(30 + (aeoData.issues?.length || 0) * 5, 120) : 0;
+    
     return (
       <div style={styles.aiCard}>
         <div style={styles.aiHeader}>
           <span style={styles.aiIcon}>🤖</span>
           <div>
-            <h4 style={{ ...styles.aiTitle, color: '#10b981' }}>Answer Engine Optimization (AEO)</h4>
-            <p style={styles.aiSubtitle}>Optimize for AI-powered search answers</p>
+            <h4 style={{ ...styles.aiTitle, color: '#10b981' }}>AI Search Visibility</h4>
+            <p style={styles.aiSubtitle}>Your website's readiness for AI-powered search answers</p>
           </div>
         </div>
         
         <div style={styles.scoreGrid}>
           <div style={styles.scoreCard}>
-            <div style={styles.scoreLabel}>AEO Score</div>
-            <div style={{ ...styles.scoreValue, color: '#10b981' }}>{aeoData.score || 0}%</div>
+            <div style={styles.scoreLabel}>AI Search Visibility Score</div>
+            <div style={{ ...styles.scoreValue, color: '#10b981' }}>{aeoData.score || 0}<span style={{ fontSize: '16px' }}>/100</span></div>
           </div>
           <div style={styles.scoreCard}>
             <div style={styles.scoreLabel}>Featured Snippet Ready</div>
             <div style={styles.scoreValue}>{aeoData.featured_snippet_ready ? '✅ Yes' : '❌ No'}</div>
           </div>
+          {hasIssues && (
+            <>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Critical Issues</div>
+                <div style={{ ...styles.scoreValue, color: '#ef4444' }}>{criticalIssues}</div>
+              </div>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Estimated Fix Time</div>
+                <div style={{ ...styles.scoreValue, fontSize: '20px', color: '#10b981' }}>{estimatedFixTime}s</div>
+              </div>
+            </>
+          )}
         </div>
 
         {aeoData.goodFindings && aeoData.goodFindings.length > 0 && aeoData.goodFindings[0] !== '' && (
@@ -2063,10 +1879,22 @@ const UrlAnalyzer: React.FC = () => {
 
         {hasIssues && (
           <div style={styles.section}>
-            <div style={{ ...styles.sectionTitle, color: '#f59e0b' }}>⚠️ Issues Found</div>
-            {aeoData.issues.map((issue: string, i: number) => (
-              <div key={i} style={{ ...styles.item, color: '#f59e0b' }}>• {issue}</div>
-            ))}
+            <div style={{ ...styles.sectionTitle, color: '#f59e0b' }}>⚠️ Issues Affecting AI Visibility</div>
+            {aeoData.issues.map((issue: string, i: number) => {
+              const isCritical = issue.includes('❌') || issue.includes('Critical') || issue.includes('High');
+              const impactText = isCritical ? '🔴 High Impact - May prevent AI systems from understanding your content' : '🟡 Medium Impact - Affects AI search visibility';
+              return (
+                <div key={i} style={{ ...styles.item, color: isCritical ? '#ef4444' : '#f59e0b', padding: '8px 0' }}>
+                  <div>• {issue}</div>
+                  <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', paddingLeft: '16px' }}>
+                    <strong>Impact:</strong> {impactText}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b', paddingLeft: '16px' }}>
+                    <strong>Potential Benefit:</strong> Better visibility in AI-powered search, easier for AI systems to understand your content, improved eligibility for rich results
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -2092,21 +1920,24 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY AEO '}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🚀 Improve AI Search Visibility'}
               </button>
             ) : (
               <div>
                 <button 
-                  onClick={() => handleFixRequest('aeo')} 
+                  onClick={() => {
+                    console.log('🔓 Unlock fixing button clicked - No subscription');
+                    handleFixRequest('aeo');
+                  }} 
                   style={{ 
                     ...styles.fixButton, 
                     background: 'linear-gradient(135deg, #f59e0b, #d97706)'
                   }}
                 >
-                   Fix {aeoData.issues.length} AEO Issues
+                  🚀 Unlock All Fixes
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Sign up/login to start your 7-day free trial and fix all issues
+                  🔒 Sign up/login to start fixing all issues
                 </p>
               </div>
             )}
@@ -2127,25 +1958,43 @@ const UrlAnalyzer: React.FC = () => {
     const hasIssues = geoData.issues && geoData.issues.length > 0 && 
       !geoData.issues[0]?.includes('No GEO data available');
     
+    const criticalIssues = geoData.issues?.filter((i: string) => 
+      i.includes('❌') || i.includes('Critical') || i.includes('High')
+    ).length || 0;
+    
+    const estimatedFixTime = hasIssues ? Math.min(25 + (geoData.issues?.length || 0) * 4, 120) : 0;
+    
     return (
       <div style={{ ...styles.aiCard, borderColor: 'rgba(139,92,246,0.3)' }}>
         <div style={styles.aiHeader}>
           <span style={styles.aiIcon}>🌐</span>
           <div>
-            <h4 style={{ ...styles.aiTitle, color: '#8b5cf6' }}>Generative Engine Optimization (GEO)</h4>
-            <p style={styles.aiSubtitle}>Optimize for AI-driven search engines</p>
+            <h4 style={{ ...styles.aiTitle, color: '#8b5cf6' }}>Local & Generative Search Readiness</h4>
+            <p style={styles.aiSubtitle}>Optimize for AI-driven search engines and local visibility</p>
           </div>
         </div>
         
         <div style={styles.scoreGrid}>
           <div style={styles.scoreCard}>
-            <div style={styles.scoreLabel}>GEO Score</div>
-            <div style={{ ...styles.scoreValue, color: '#8b5cf6' }}>{geoData.score || 0}%</div>
+            <div style={styles.scoreLabel}>Generative Search Score</div>
+            <div style={{ ...styles.scoreValue, color: '#8b5cf6' }}>{geoData.score || 0}<span style={{ fontSize: '16px' }}>/100</span></div>
           </div>
           <div style={styles.scoreCard}>
             <div style={styles.scoreLabel}>Local SEO Ready</div>
             <div style={styles.scoreValue}>{geoData.local_seo_ready ? '✅ Yes' : '❌ No'}</div>
           </div>
+          {hasIssues && (
+            <>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Critical Issues</div>
+                <div style={{ ...styles.scoreValue, color: '#ef4444' }}>{criticalIssues}</div>
+              </div>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Estimated Fix Time</div>
+                <div style={{ ...styles.scoreValue, fontSize: '20px', color: '#10b981' }}>{estimatedFixTime}s</div>
+              </div>
+            </>
+          )}
         </div>
 
         {geoData.goodFindings && geoData.goodFindings.length > 0 && geoData.goodFindings[0] !== '' && (
@@ -2159,10 +2008,21 @@ const UrlAnalyzer: React.FC = () => {
 
         {hasIssues && (
           <div style={styles.section}>
-            <div style={{ ...styles.sectionTitle, color: '#f59e0b' }}>⚠️ Issues Found</div>
-            {geoData.issues.map((issue: string, i: number) => (
-              <div key={i} style={{ ...styles.item, color: '#f59e0b' }}>• {issue}</div>
-            ))}
+            <div style={{ ...styles.sectionTitle, color: '#f59e0b' }}>⚠️ Issues Affecting Search Visibility</div>
+            {geoData.issues.map((issue: string, i: number) => {
+              const isCritical = issue.includes('❌') || issue.includes('Critical') || issue.includes('High');
+              return (
+                <div key={i} style={{ ...styles.item, color: isCritical ? '#ef4444' : '#f59e0b', padding: '8px 0' }}>
+                  <div>• {issue}</div>
+                  <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', paddingLeft: '16px' }}>
+                    <strong>Impact:</strong> {isCritical ? '🔴 High Impact - Affects local search ranking' : '🟡 Medium Impact - Reduces local visibility'}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b', paddingLeft: '16px' }}>
+                    <strong>Potential Benefit:</strong> Better local search ranking, improved visibility in AI-driven search results
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -2188,21 +2048,24 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY GEO'}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🚀 Improve Search Visibility'}
               </button>
             ) : (
               <div>
                 <button 
-                  onClick={() => handleFixRequest('geo')} 
+                  onClick={() => {
+                    console.log('🔓 Unlock fixing button clicked - No subscription');
+                    handleFixRequest('geo');
+                  }} 
                   style={{ 
                     ...styles.fixButton, 
                     background: 'linear-gradient(135deg, #f59e0b, #d97706)'
                   }}
                 >
-                   Fix {geoData.issues.length} GEO Issues
+                  🚀 Unlock All Fixes
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Sign up/login to start your 7-day free trial and fix all issues
+                  🔒 Sign up/login to start fixing all issues
                 </p>
               </div>
             )}
@@ -2223,25 +2086,43 @@ const UrlAnalyzer: React.FC = () => {
     const hasIssues = aioData.issues && aioData.issues.length > 0 && 
       !aioData.issues[0]?.includes('No AIO data available');
     
+    const criticalIssues = aioData.issues?.filter((i: string) => 
+      i.includes('❌') || i.includes('Critical') || i.includes('High')
+    ).length || 0;
+    
+    const estimatedFixTime = hasIssues ? Math.min(20 + (aioData.issues?.length || 0) * 3, 120) : 0;
+    
     return (
       <div style={{ ...styles.aiCard, borderColor: 'rgba(245,158,11,0.3)' }}>
         <div style={styles.aiHeader}>
           <span style={styles.aiIcon}>⚡</span>
           <div>
-            <h4 style={{ ...styles.aiTitle, color: '#f59e0b' }}>Artificial Intelligence Optimization (AIO)</h4>
-            <p style={styles.aiSubtitle}>Make your content AI-friendly</p>
+            <h4 style={{ ...styles.aiTitle, color: '#f59e0b' }}>AI-Friendly Content</h4>
+            <p style={styles.aiSubtitle}>Make your content optimized for AI systems and chatbots</p>
           </div>
         </div>
         
         <div style={styles.scoreGrid}>
           <div style={styles.scoreCard}>
-            <div style={styles.scoreLabel}>AIO Score</div>
-            <div style={{ ...styles.scoreValue, color: '#f59e0b' }}>{aioData.score || 0}%</div>
+            <div style={styles.scoreLabel}>AI Content Score</div>
+            <div style={{ ...styles.scoreValue, color: '#f59e0b' }}>{aioData.score || 0}<span style={{ fontSize: '16px' }}>/100</span></div>
           </div>
           <div style={styles.scoreCard}>
             <div style={styles.scoreLabel}>AI-Friendly Content</div>
             <div style={styles.scoreValue}>{aioData.ai_friendly ? '✅ Yes' : '❌ No'}</div>
           </div>
+          {hasIssues && (
+            <>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Critical Issues</div>
+                <div style={{ ...styles.scoreValue, color: '#ef4444' }}>{criticalIssues}</div>
+              </div>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Estimated Fix Time</div>
+                <div style={{ ...styles.scoreValue, fontSize: '20px', color: '#10b981' }}>{estimatedFixTime}s</div>
+              </div>
+            </>
+          )}
         </div>
 
         {aioData.goodFindings && aioData.goodFindings.length > 0 && aioData.goodFindings[0] !== '' && (
@@ -2255,10 +2136,21 @@ const UrlAnalyzer: React.FC = () => {
 
         {hasIssues && (
           <div style={styles.section}>
-            <div style={{ ...styles.sectionTitle, color: '#f59e0b' }}>⚠️ Issues Found</div>
-            {aioData.issues.map((issue: string, i: number) => (
-              <div key={i} style={{ ...styles.item, color: '#f59e0b' }}>• {issue}</div>
-            ))}
+            <div style={{ ...styles.sectionTitle, color: '#f59e0b' }}>⚠️ Issues Affecting AI Content</div>
+            {aioData.issues.map((issue: string, i: number) => {
+              const isCritical = issue.includes('❌') || issue.includes('Critical') || issue.includes('High');
+              return (
+                <div key={i} style={{ ...styles.item, color: isCritical ? '#ef4444' : '#f59e0b', padding: '8px 0' }}>
+                  <div>• {issue}</div>
+                  <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px', paddingLeft: '16px' }}>
+                    <strong>Impact:</strong> {isCritical ? '🔴 High Impact - Affects AI content interpretation' : '🟡 Medium Impact - Reduces AI content quality'}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748b', paddingLeft: '16px' }}>
+                    <strong>Potential Benefit:</strong> Better AI system understanding, improved content performance in AI-driven platforms
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -2284,21 +2176,24 @@ const UrlAnalyzer: React.FC = () => {
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY AIO'}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🚀 Improve AI Content'}
               </button>
             ) : (
               <div>
                 <button 
-                  onClick={() => handleFixRequest('aio')} 
+                  onClick={() => {
+                    console.log('🔓 Unlock fixing button clicked - No subscription');
+                    handleFixRequest('aio');
+                  }} 
                   style={{ 
                     ...styles.fixButton, 
                     background: 'linear-gradient(135deg, #f59e0b, #d97706)'
                   }}
                 >
-                  Fix {aioData.issues.length} AIO Issues
+                  🚀 Unlock All Fixes
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Sign up/login to start your 7-day free trial and start boosting your Ranking & Traffic
+                  🔒 Sign up/login to start fixing all issues
                 </p>
               </div>
             )}
@@ -2320,9 +2215,9 @@ const UrlAnalyzer: React.FC = () => {
     
     const tabs = [
       { id: 'seo', label: '🔍 SEO', color: '#1e90ff' },
-      { id: 'aeo', label: '🤖 AEO', color: '#10b981' },
-      { id: 'geo', label: '🌐 GEO', color: '#8b5cf6' },
-      { id: 'aio', label: '⚡ AIO', color: '#f59e0b' }
+      { id: 'aeo', label: '🤖 AI Search', color: '#10b981' },
+      { id: 'geo', label: '🌐 Search Readiness', color: '#8b5cf6' },
+      { id: 'aio', label: '⚡ AI Content', color: '#f59e0b' }
     ];
     
     return (
@@ -2358,28 +2253,54 @@ const UrlAnalyzer: React.FC = () => {
 
     const hasIssues = analysisResult.issueCount > 0;
     const hasGoodFindings = analysisResult.goodFindings && analysisResult.goodFindings.length > 0;
+    
+    const criticalIssues = analysisResult.issues.filter(i => 
+      i.includes('❌') || i.includes('Critical') || i.includes('High')
+    ).length;
+    
+    const importantIssues = analysisResult.issues.filter(i => 
+      i.includes('⚠️') || i.includes('Important') || i.includes('Medium')
+    ).length;
+    
+    const minorIssues = analysisResult.issueCount - criticalIssues - importantIssues;
+    
+    const estimatedTrafficLoss = hasIssues ? Math.min(5 + criticalIssues * 3 + importantIssues * 1.5, 45) : 0;
+    
+    const estimatedFixTime = hasIssues ? Math.min(15 + analysisResult.issueCount * 5, 120) : 0;
+    
+    const projectedScore = hasIssues ? Math.min((analysisResult.initialScore || 50) + 35, 92) : (analysisResult.initialScore || 50);
 
     return (
       <div style={styles.seoCard}>
         <div style={styles.aiHeader}>
           <span style={styles.aiIcon}>🔍</span>
           <div>
-            <h4 style={{ ...styles.aiTitle, color: '#1e90ff' }}>Search Engine Optimization (SEO)</h4>
-            <p style={styles.aiSubtitle}>Traditional search engine optimization</p>
+            <h4 style={{ ...styles.aiTitle, color: '#1e90ff' }}>Website Health Dashboard</h4>
+            <p style={styles.aiSubtitle}>Complete overview of your website's SEO performance</p>
           </div>
         </div>
         
         <div style={styles.scoreGrid}>
           <div style={styles.scoreCard}>
-            <div style={styles.scoreLabel}>SEO Score</div>
-            <div style={{ ...styles.scoreValue, color: '#1e90ff' }}>{analysisResult.initialScore || 50}%</div>
+            <div style={styles.scoreLabel}>Website Health</div>
+            <div style={{ ...styles.scoreValue, color: '#1e90ff' }}>{analysisResult.initialScore || 50}<span style={{ fontSize: '16px' }}>/100</span></div>
           </div>
-          <div style={styles.scoreCard}>
-            <div style={styles.scoreLabel}>Issues Found</div>
-            <div style={{ ...styles.scoreValue, color: hasIssues ? '#ef4444' : '#10b981' }}>
-              {analysisResult.issueCount}
-            </div>
-          </div>
+          {hasIssues && (
+            <>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Critical Issues</div>
+                <div style={{ ...styles.scoreValue, color: '#ef4444' }}>{criticalIssues}</div>
+              </div>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Important Issues</div>
+                <div style={{ ...styles.scoreValue, color: '#f59e0b' }}>{importantIssues}</div>
+              </div>
+              <div style={styles.scoreCard}>
+                <div style={styles.scoreLabel}>Minor Issues</div>
+                <div style={{ ...styles.scoreValue, color: '#64748b' }}>{minorIssues}</div>
+              </div>
+            </>
+          )}
           <div style={styles.scoreCard}>
             <div style={styles.scoreLabel}>Platform</div>
             <div style={{ ...styles.scoreValue, fontSize: '16px', color: '#cbd5e1' }}>
@@ -2387,6 +2308,23 @@ const UrlAnalyzer: React.FC = () => {
             </div>
           </div>
         </div>
+        
+        {hasIssues && (
+          <div style={{ ...styles.scoreGrid, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+            <div style={{ ...styles.scoreCard, borderLeft: '3px solid #ef4444' }}>
+              <div style={styles.scoreLabel}>Estimated Traffic Loss</div>
+              <div style={{ ...styles.scoreValue, fontSize: '24px', color: '#ef4444' }}>{estimatedTrafficLoss}%</div>
+            </div>
+            <div style={{ ...styles.scoreCard, borderLeft: '3px solid #10b981' }}>
+              <div style={styles.scoreLabel}>Estimated Fix Time</div>
+              <div style={{ ...styles.scoreValue, fontSize: '24px', color: '#10b981' }}>{estimatedFixTime}s</div>
+            </div>
+            <div style={{ ...styles.scoreCard, borderLeft: '3px solid #1e90ff' }}>
+              <div style={styles.scoreLabel}>Projected Score</div>
+              <div style={{ ...styles.scoreValue, fontSize: '24px', color: '#1e90ff' }}>{projectedScore}<span style={{ fontSize: '14px' }}>/100</span></div>
+            </div>
+          </div>
+        )}
 
         {hasGoodFindings && (
           <div style={styles.section}>
@@ -2399,18 +2337,87 @@ const UrlAnalyzer: React.FC = () => {
 
         {analysisResult.issues.length > 0 && (
           <div style={styles.section}>
-            <div style={{ ...styles.sectionTitle, color: '#ef4444' }}>⚠️ Issues Found</div>
-            {analysisResult.issues.map((issue: string, i: number) => (
-              <div key={i} style={{ ...styles.item, color: '#f59e0b' }}>• {issue}</div>
-            ))}
+            <div style={{ ...styles.sectionTitle, color: '#ef4444' }}>⚠️ Issues Affecting Your Ranking</div>
+            {analysisResult.issues.map((issue: string, i: number) => {
+              const isCritical = issue.includes('❌') || issue.includes('Critical') || issue.includes('High');
+              const isImportant = issue.includes('⚠️') || issue.includes('Important') || issue.includes('Medium');
+              const estimatedImpact = isCritical ? 'Google may struggle to understand and rank your content correctly' : 
+                                      isImportant ? 'Affects user experience and search visibility' : 
+                                      'Minor optimization opportunity';
+              
+              let cleanIssue = issue.replace(/[❌⚠️🔴🟡🔵✅🟢]/g, '').trim();
+              let description = '';
+              let fixPreview = '';
+              
+              if (cleanIssue.toLowerCase().includes('meta description')) {
+                description = 'Google may display random text from your page, reducing click-through rate from search results.';
+                fixPreview = '> Discover premium web development services designed for faster loading, better rankings, and higher conversions.';
+              } else if (cleanIssue.toLowerCase().includes('h1') || cleanIssue.toLowerCase().includes('heading')) {
+                description = 'Search engines may struggle to understand the main topic of your page, affecting keyword relevance.';
+                fixPreview = '> <H1>Professional Web Development Services</H1>';
+              } else if (cleanIssue.toLowerCase().includes('robots.txt')) {
+                description = 'Search engines may have difficulty crawling your important pages, affecting indexing and visibility.';
+                fixPreview = '> User-agent: *\n> Allow: /\n> Sitemap: https://yoursite.com/sitemap.xml';
+              } else if (cleanIssue.toLowerCase().includes('schema')) {
+                description = 'Your content may not appear in rich results like star ratings, FAQs, or product information.';
+                fixPreview = '> @context: https://schema.org\n> @type: Product\n> name: Your Product Name\n> description: Product description...';
+              } else if (cleanIssue.toLowerCase().includes('speed') || cleanIssue.toLowerCase().includes('performance')) {
+                description = 'Slow page speed can increase bounce rates and reduce user engagement.';
+                fixPreview = '> Optimized images, minified CSS/JS, and enabled browser caching.';
+              } else if (cleanIssue.toLowerCase().includes('mobile')) {
+                description = 'Poor mobile experience can negatively impact rankings on mobile-first search results.';
+                fixPreview = '> Responsive design with touch-friendly buttons and readable text.';
+              } else {
+                description = `Fixing this issue will improve your website's overall SEO health and search visibility.`;
+                fixPreview = '> AI-powered optimization applied to improve your SEO score.';
+              }
+              
+              return (
+                <div key={i} style={{ ...styles.item, color: isCritical ? '#ef4444' : isImportant ? '#f59e0b' : '#94a3b8', padding: '12px 0', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div style={{ fontWeight: 'bold' }}>• {issue}</div>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', paddingLeft: '20px' }}>
+                    <strong>Impact:</strong> {isCritical ? '🔴 High' : isImportant ? '🟡 Medium' : '🟢 Low'} - {description}
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', paddingLeft: '20px' }}>
+                    <strong>Estimated Impact:</strong> {estimatedImpact}
+                  </div>
+                  {hasActiveSubscription && fixPreview && (
+                    <div style={{ 
+                      fontSize: '12px', 
+                      color: '#10b981', 
+                      marginTop: '6px', 
+                      paddingLeft: '20px',
+                      background: 'rgba(16,185,129,0.05)',
+                      padding: '8px 12px',
+                      borderRadius: '6px',
+                      borderLeft: '2px solid #10b981'
+                    }}>
+                      <strong>AI Generated Fix Preview:</strong>
+                      <div style={{ fontFamily: 'monospace', fontSize: '11px', marginTop: '4px', color: '#cbd5e1', whiteSpace: 'pre-wrap' }}>
+                        {fixPreview}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
-        <div style={styles.messageBox}>
-          <p style={styles.messageText}>
-            🚀 "Stay with SEOSPS — continuous SEO monitoring, automatic fixes, and ranking growth, all working for you 24/7."
-          </p>
-        </div>
+        {hasIssues && (
+          <div style={{ 
+            ...styles.messageBox, 
+            background: 'linear-gradient(135deg, rgba(16,185,129,0.1), rgba(30,144,255,0.05))',
+            border: '1px solid rgba(16,185,129,0.2)'
+          }}>
+            <p style={{ ...styles.messageText, color: '#10b981' }}>
+              🚀 <strong>Potential impact after resolving these issues:</strong> Better crawlability • Improved indexing • Higher click-through potential • Stronger technical SEO
+            </p>
+            <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '4px' }}>
+              ⏱️ {hasIssues ? `Manual fix time: ~${Math.max(30, analysisResult.issueCount * 15)} minutes` : 'No issues found'}
+            </p>
+          </div>
+        )}
 
         {renderFixTypeSelector()}
         
@@ -2430,25 +2437,48 @@ const UrlAnalyzer: React.FC = () => {
                 disabled={isFixingInProgress}
                 style={{ 
                   ...styles.fixButton, 
-                  background: isFixingInProgress ? '#64748b' : 'linear-gradient(135deg, #1e90ff, #3b82f6)',
+                  background: isFixingInProgress ? '#64748b' : 'linear-gradient(135deg, #10b981, #059669)',
                   ...(isFixingInProgress ? styles.buttonDisabled : {})
                 }}
               >
-                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🔧 BOOST MY SEO '}
+                {isFixingInProgress ? '⏳ Processing...' : selectedFixType === 'ai_guide' ? '📋 Generate AI Guide' : '🚀 Apply All Fixes Automatically'}
               </button>
             ) : (
               <div>
                 <button 
-                  onClick={() => handleFixRequest('seo')} 
+                  onClick={() => {
+                    console.log('🔓 Unlock fixing button clicked - No subscription');
+                    handleFixRequest('seo');
+                  }} 
                   style={{ 
                     ...styles.fixButton, 
-                    background: 'linear-gradient(135deg, #f59e0b, #d97706)'
+                    background: 'linear-gradient(135deg, #1e90ff, #3b82f6)',
+                    fontSize: '18px'
                   }}
                 >
-                   Fix {analysisResult.issueCount} SEO Issues
+                  🚀 Unlock All Fixes
                 </button>
-                <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
-                  🔒 Sign up/login to start your 7-day free trial and Boost your ranking and traffic 
+                <div style={{ 
+                  marginTop: '12px', 
+                  padding: '15px',
+                  background: 'rgba(255,255,255,0.03)', 
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255,255,255,0.05)'
+                }}>
+                  <p style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '8px' }}>
+                    <strong>Unlock with Pro</strong>
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px', color: '#64748b' }}>
+                    <span>✔ Automatic fixes</span>
+                    <span>✔ 24/7 monitoring</span>
+                    <span>✔ Weekly SEO reports</span>
+                    <span>✔ AI visibility tracking</span>
+                    <span>✔ Continuous optimization</span>
+                    <span>✔ Priority support</span>
+                  </div>
+                </div>
+                <p style={{ color: '#1e90ff', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
+                  🔒 Sign up/login to start fixing all issues
                 </p>
               </div>
             )}
@@ -2496,9 +2526,6 @@ const UrlAnalyzer: React.FC = () => {
               ? 'Shopify Connection Required'
               : 'FTP/SFTP Connection Required'}
           </h3>
-          <p style={{ color: '#10b981', marginBottom: '10px', fontSize: '14px' }}>
-            ✅ Free Trial Active! You have {trialData?.days_remaining || 7} days remaining.
-          </p>
           <p style={{ color: '#94a3b8', fontSize: '14px' }}>
             {selectedFixType === 'ai_guide' 
               ? '🎯 Your AI-powered manual guide will be available in your dashboard with detailed implementation steps.'
@@ -2577,7 +2604,7 @@ const UrlAnalyzer: React.FC = () => {
               padding: '12px',
               background: selectedFixType === 'ai_guide' 
                 ? 'linear-gradient(135deg, #8b5cf6, #7c3aed)' 
-                : 'linear-gradient(135deg, #1e90ff, #3b82f6)',
+                : 'linear-gradient(135deg, #10b981, #059669)',
               border: 'none',
               borderRadius: '8px',
               color: 'white',
@@ -2587,7 +2614,7 @@ const UrlAnalyzer: React.FC = () => {
           >
             {selectedFixType === 'ai_guide' 
               ? '📋 Generate Guide & View in Dashboard' 
-              : '🔧 Start Auto-Fix'}
+              : '🚀 Apply Fixes Now'}
           </button>
           <button
             onClick={() => setShowCredentialModal(false)}
@@ -2633,6 +2660,10 @@ const UrlAnalyzer: React.FC = () => {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '20px', marginBottom: '30px', background: 'rgba(0,0,0,0.2)', padding: '20px', borderRadius: '15px' }}>
           <div><div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#10b981' }}>{fixedCount}</div><div style={{ color: '#94a3b8' }}>{isCustomSite && hasGuideData ? 'Issues Addressed' : 'Issues Fixed'}</div></div>
           <div><div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#1e90ff' }}>{newScore}%</div><div style={{ color: '#94a3b8' }}>New SEO Score</div></div>
+          <div>
+            <div style={{ fontSize: '2.5rem', fontWeight: 'bold', color: '#10b981' }}>⬆️ +{Math.max(0, newScore - (analysisResult?.initialScore || 50))}%</div>
+            <div style={{ color: '#94a3b8' }}>Score Improvement</div>
+          </div>
         </div>
         
         {isCustomSite && hasGuideData && (
@@ -2737,22 +2768,20 @@ const UrlAnalyzer: React.FC = () => {
     <div style={{ maxWidth: '900px', margin: '0 auto', padding: '20px' }}>
       <div style={{ textAlign: 'center', marginBottom: '30px' }}>
         <h2 style={{ fontSize: '32px', marginBottom: '10px' }}>🔍 AI AUTOMATION</h2>
-        <p style={{ color: '#94a3b8' }}>Analyze and fix issues that affect your website ranking</p>
+        <p style={{ color: '#94a3b8' }}>Ready for Automatically optimize your website's SEO, metadata, and structure for better visibility across Google and AI search platforms.</p>
         <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginTop: '8px', flexWrap: 'wrap' }}>
           <span style={{ background: 'rgba(30,144,255,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#1e90ff' }}>🔍 SEO</span>
-          <span style={{ background: 'rgba(16,185,129,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#10b981' }}>🤖 AEO</span>
-          <span style={{ background: 'rgba(139,92,246,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#8b5cf6' }}>🌐 GEO</span>
-          <span style={{ background: 'rgba(245,158,11,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#f59e0b' }}>⚡ AIO</span>
+          <span style={{ background: 'rgba(16,185,129,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#10b981' }}>🤖 AI Search</span>
+          <span style={{ background: 'rgba(139,92,246,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#8b5cf6' }}>🌐 Search Readiness</span>
+          <span style={{ background: 'rgba(245,158,11,0.15)', padding: '4px 12px', borderRadius: '20px', fontSize: '12px', color: '#f59e0b' }}>⚡ AI Content</span>
         </div>
         {hasActiveSubscription ? (
           <div style={{ marginTop: '8px', padding: '4px 16px', background: 'rgba(16,185,129,0.15)', borderRadius: '20px', display: 'inline-block' }}>
-            <span style={{ color: '#10b981', fontSize: '13px' }}>
-              {trialData?.days_remaining > 0 ? `✅ Free Trial Active - ${trialData.days_remaining} days left` : '✅ Active Subscription'}
-            </span>
+            <span style={{ color: '#10b981', fontSize: '13px' }}>✅ Active Subscription</span>
           </div>
         ) : (
           <div style={{ marginTop: '8px', padding: '4px 16px', background: 'rgba(245,158,11,0.15)', borderRadius: '20px', display: 'inline-block' }}>
-            <span style={{ color: '#f59e0b', fontSize: '13px' }}>7 Days FREE Trial</span>
+            <span style={{ color: '#f59e0b', fontSize: '13px' }}>Subscribe to unlock all features</span>
           </div>
         )}
       </div>
@@ -2766,8 +2795,6 @@ const UrlAnalyzer: React.FC = () => {
       
       {!showAnalysis && !showResults && !isAnalyzing && !isFixing && (
         <div style={{ background: 'linear-gradient(135deg, rgba(15, 15, 30, 0.95), rgba(20, 20, 40, 0.95))', padding: '30px', borderRadius: '20px', border: '1px solid rgba(30, 144, 255, 0.3)' }}>
-          {renderTrialBanner()}
-          
           <input 
             type="text" 
             placeholder="example.com or https://example.com" 
@@ -2791,20 +2818,8 @@ const UrlAnalyzer: React.FC = () => {
             START AUTOMATION
           </button>
           
-          {trialData && !hasActiveSubscription && !trialData.is_expired && !trialData.free_trial_used && trialData.days_remaining > 0 && (
-            <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '12px', color: '#10b981' }}>
-              🎯 Free trial active • {trialData.days_remaining} days remaining • Auto-fix enabled
-            </p>
-          )}
-          
-          {trialData && (trialData.is_expired || trialData.free_trial_used) && !hasActiveSubscription && (
-            <p style={{ textAlign: 'center', marginTop: '12px', fontSize: '12px', color: '#ef4444' }}>
-              🔒 Free trial expired • <a href="/pricing" style={{ color: '#ef4444', textDecoration: 'underline' }}>Subscribe now</a> to continue
-            </p>
-          )}
-          
           <p style={{ textAlign: 'center', marginTop: '15px', fontSize: '12px', color: '#64748b' }}>
-            Free analysis • {hasActiveSubscription ? '✅ Auto-Fix Enabled' : 'Sign up for 7-day free trial'} • SEO • AEO • GEO • AIO
+            Free analysis • {hasActiveSubscription ? '✅ Auto-Fix Enabled' : 'Subscribe to unlock auto-fix'} • SEO • AEO • GEO • AIO
           </p>
         </div>
       )}
@@ -2812,7 +2827,7 @@ const UrlAnalyzer: React.FC = () => {
       {isAnalyzing && (
         <div style={{ textAlign: 'center', padding: '50px 40px', background: 'linear-gradient(135deg, rgba(15, 15, 30, 0.95), rgba(20, 20, 40, 0.95))', borderRadius: '20px', marginTop: '20px' }}>
           <div style={{ fontSize: '56px', marginBottom: '20px' }}><span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>🔍</span></div>
-          <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>Finding Issues By AI Which Affecting Your Ranking</h3>
+          <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>AI IS ANALYZING YOUR WEBSITE</h3>
           <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please wait while we analyze your website for SEO, AEO, GEO & AIO issues</p>
         </div>
       )}
