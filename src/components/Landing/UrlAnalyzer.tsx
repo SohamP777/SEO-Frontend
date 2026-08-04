@@ -69,7 +69,7 @@ interface FixRequest {
   fixType?: 'auto_fix' | 'ai_guide';
 }
 
-const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'http://localhost:8080';
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-4e7z.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
