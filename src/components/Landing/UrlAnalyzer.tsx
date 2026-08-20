@@ -69,7 +69,7 @@ interface FixRequest {
   fixType?: 'auto_fix' | 'ai_guide';
 }
 
-const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-4e7z.onrender.com';
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-2ktw.onrender.com';
 
 const UrlAnalyzer: React.FC = () => {
   const navigate = useNavigate();
@@ -1934,7 +1934,7 @@ const UrlAnalyzer: React.FC = () => {
                     background: 'linear-gradient(135deg, #f59e0b, #d97706)'
                   }}
                 >
-                  🚀 Unlock All Fixes
+                  🚀 Boost My SEO
                 </button>
                 <p style={{ color: '#94a3b8', fontSize: '12px', marginTop: '8px', textAlign: 'center' }}>
                   🔒 Sign up/login to start fixing all issues
@@ -2466,7 +2466,7 @@ const UrlAnalyzer: React.FC = () => {
                   border: '1px solid rgba(255,255,255,0.05)'
                 }}>
                   <p style={{ color: '#94a3b8', fontSize: '13px', marginBottom: '8px' }}>
-                    <strong>Unlock with Pro</strong>
+                    <strong>Boost with Pro</strong>
                   </p>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', fontSize: '12px', color: '#64748b' }}>
                     <span>✔ Automatic fixes</span>
@@ -2781,7 +2781,7 @@ const UrlAnalyzer: React.FC = () => {
           </div>
         ) : (
           <div style={{ marginTop: '8px', padding: '4px 16px', background: 'rgba(245,158,11,0.15)', borderRadius: '20px', display: 'inline-block' }}>
-            <span style={{ color: '#f59e0b', fontSize: '13px' }}>Subscribe to unlock all features</span>
+            <span style={{ color: '#f59e0b', fontSize: '13px' }}>FREE ANALYSIS </span>
           </div>
         )}
       </div>
@@ -2819,7 +2819,7 @@ const UrlAnalyzer: React.FC = () => {
           </button>
           
           <p style={{ textAlign: 'center', marginTop: '15px', fontSize: '12px', color: '#64748b' }}>
-            Free analysis • {hasActiveSubscription ? '✅ Auto-Fix Enabled' : 'Subscribe to unlock auto-fix'} • SEO • AEO • GEO • AIO
+            Free analysis • {hasActiveSubscription ? '✅ Auto-Fix Enabled' : 'Subscribe to Boost Your'} • SEO • AEO • GEO • AIO
           </p>
         </div>
       )}
@@ -2828,7 +2828,7 @@ const UrlAnalyzer: React.FC = () => {
         <div style={{ textAlign: 'center', padding: '50px 40px', background: 'linear-gradient(135deg, rgba(15, 15, 30, 0.95), rgba(20, 20, 40, 0.95))', borderRadius: '20px', marginTop: '20px' }}>
           <div style={{ fontSize: '56px', marginBottom: '20px' }}><span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>🔍</span></div>
           <h3 style={{ color: '#1e90ff', marginBottom: '20px' }}>AI IS ANALYZING YOUR WEBSITE</h3>
-          <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please wait while we analyze your website for SEO, AEO, GEO & AIO issues</p>
+          <p style={{ fontSize: '14px', color: '#94a3b8' }}>Please wait while we analyze your website for SEO, AI Content Issues Which Affact Your Ranking</p>
         </div>
       )}
       

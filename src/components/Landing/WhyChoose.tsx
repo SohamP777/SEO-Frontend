@@ -77,7 +77,7 @@ const WhyChoose: React.FC<WhyChooseProps> = ({ onSignup }) => {
           SEO • AEO • GEO • AIO Automation That Pays for Itself in 2 Days
         </h4>
         <p style={styles.valueSubtitle}>
-          The Only Tool That Actually Fixes SEO, AEO, GEO & AIO Issues — Not Just Shows Them
+          The Only Tool That Actually Fixes all isuues which affact your Ranking  — Not Just Shows Them - No result 100% money back guaranteed
         </p>
       </section>
 
@@ -150,7 +150,7 @@ const WhyChoose: React.FC<WhyChooseProps> = ({ onSignup }) => {
           🚀 START AUTOMATION NOW
         </button>
         <p style={styles.ctaFooter}>
-          🔒 14-day free trial • No credit card required • Full SEO, AEO, GEO & AIO optimization
+          🔒 Money back Guaranteed • No credit card required • Full SEO, AEO, GEO & AIO optimization
         </p>
       </footer>
     </section>

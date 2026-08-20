@@ -313,7 +313,7 @@ const LandingPage: React.FC = () => {
             
             <h1>
               <span className="gradient-text">Automatically Optimize Your Website for Google, ChatGPT, Gemini, Claude, and Other AI Search Platforms</span><br />
-              "SEOSPS is One Platform to Automate SEO and Improve AI Search Visibility"
+              "No Result Money back Guaranteed"
             </h1>
             
             <p className="hero-subtitle">
@@ -404,7 +404,7 @@ const LandingPage: React.FC = () => {
               </div>
               <div className="trust-badge">
                 <i className="fas fa-check-circle"></i>
-                <span>Guaranteed Results</span>
+                <span>100% Money Back Guaranteed </span>
               </div>
               <div className="trust-badge">
                 <i className="fas fa-user-shield"></i>
@@ -527,7 +527,7 @@ const LandingPage: React.FC = () => {
           
           <div className="pricing-note">
             <i className="fas fa-shield-alt"></i>
-            Trusted by marketing agencies worldwide. No credit card required for trial.
+            Trusted by marketing agencies worldwide. No credit card required free Analysis.
           </div>
         </div>
       </section>
