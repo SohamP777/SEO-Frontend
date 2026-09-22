@@ -7,7 +7,7 @@ import {
 } from 'recharts';
 
 // ✅ FIX: Use window.env or hardcode for Vite
-const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-2ktw.onrender.com';
+const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'https://ai-seo-backend-d7dl.onrender.com';
 
 interface ScanHistory {
   id: string;
